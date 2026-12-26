@@ -1,0 +1,19 @@
+{
+  "name": "test",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@fontsource/barlow": "^6.0.0",
+    "@supabase/supabase-js": "^2.121.0",
+    "pmtiles": "^4.5.0",
+    "protomaps-leaflet": "^5.1.0"
+  }
+}
