@@ -21,6 +21,8 @@ jobs:
             curl -sfI "$Z" >/dev/null && break; Z=
           done
           test -n "$Z"
+          node skripty/obce.mjs > obce.csv
+          cat obce.csv
           mkdir -p web/mapa
           while IFS=, read -r obec w s e n; do
             [ -z "$obec" ] || ./pmtiles extract "$Z" "web/mapa/$obec.pmtiles" --bbox="$w,$s,$e,$n" --maxzoom=15

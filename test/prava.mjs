@@ -1,7 +1,7 @@
 import {PGlite} from '@electric-sql/pglite';import fs from 'fs';
 const db=new PGlite();let bad=0;const ok=(n,c)=>{if(!c)bad++;console.log(c?'ok  ':'CHYBA',n)};
 await db.exec(`create role anon;create role authenticated;create schema auth;create schema storage;
-create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
+create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,created_at timestamptz default clock_timestamp());
 create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('t.uid',true),'')::uuid$$;
 grant usage on schema auth,storage,public to anon,authenticated;grant execute on function auth.uid() to anon,authenticated;
 create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -11,11 +11,12 @@ await db.exec(fs.readFileSync('../supabase/01_schema.sql','utf8'));
 await db.exec(fs.readFileSync('../supabase/02_zubri.sql','utf8').replace('VAS-EMAIL@example.cz','Velitel@x.cz'));
 await db.exec(`insert into public.obce(slug,nazev,lat,lng) values('jina','Jiná',49,18)`);
 const O=(await db.query(`select id from public.obce where slug='zubri'`)).rows[0].id,J=(await db.query(`select id from public.obce where slug='jina'`)).rows[0].id;
-const U={};let i=1;for(const n of['velitel','schval','hasic','urednik','obcan','cizi']){U[n]=`00000000-0000-0000-0000-00000000000${i++}`;await db.query(`insert into auth.users values($1,$2,now())`,[U[n],n+'@x.cz'])}
-await db.query(`insert into auth.users values('00000000-0000-0000-0000-000000000099','podvod@x.cz',null)`);U.podvod='00000000-0000-0000-0000-000000000099';
+const U={};let i=1;for(const n of['velitel','schval','hasic','urednik','obcan','cizi']){U[n]=`00000000-0000-0000-0000-00000000000${i++}`;await db.query(`insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())`,[U[n],n+'@x.cz'])}
+await db.query(`insert into auth.users(id,email) values('00000000-0000-0000-0000-000000000099','podvod@x.cz')`);U.podvod='00000000-0000-0000-0000-000000000099';
 const as=async(u,q,p=[])=>{await db.exec(`select set_config('t.uid','${u?U[u]:''}',false);set role ${u?'authenticated':'anon'}`);try{return(await db.query(q,p)).rows}catch(e){return e.message}finally{await db.exec('reset role')}};
 const err=r=>typeof r=='string';
 ok('velitel z pozvánky',(await as('velitel','select * from moje_clenstvi()'))[0]?.role=='velitel');
+await db.exec(fs.readFileSync('../supabase/03_sprava.sql','utf8'));ok('první velitel je správce',(await as('velitel','select jsem_spravce() x'))[0].x);
 await as('velitel','select nastav_clena($1,$2,$3)',[O,'podvod@x.cz','velitel']);
 ok('neověřený e-mail roli nedostane',(await as('podvod','select * from moje_clenstvi()')).length==0);
 for(const[a,b]of[['schval','schvalovatel'],['hasic','hasic'],['urednik','urednik']])await as('velitel','select nastav_clena($1,$2,$3)',[O,a+'@x.cz',b]);
@@ -50,4 +51,12 @@ ok('cizí velitel nepřesune objekt',(await as('cizi',`update objekty set obec_i
 ok('plán nahraje jen velitel',err(await as('schval',`insert into storage.objects(bucket_id,name) values('plany','${O}/a')`))&&!err(await as('velitel',`insert into storage.objects(bucket_id,name) values('plany','${O}/a')`)));
 for(let k=0;k<19;k++)await as('obcan',ins,[O,'n'+k,null]);ok('denní limit občana',err(await as('obcan',ins,[O,'moc',null])));
 await as('velitel','select nastav_clena($1,$2,null)',[O,'hasic@x.cz']);ok('odebraný hasič ztratí přístup',await n('hasic','objekty')==0);
+const zal=`select zaloz_obec('nova','Nová',49.5,18.1,18,49.4,18.2,49.6,$1)`;
+await db.query(`insert into clenove values($1,$2,'velitel') on conflict do nothing`,[O,U.schval]);await db.query(`update clenove set role='velitel' where user_id=$1`,[U.schval]);
+ok('velitel bez správce obec nezaloží',err(await as('schval',zal,[''])));ok('velitel si nezvýší ani nesníží roli',err(await as('schval','select nastav_clena($1,$2,$3)',[O,'schval@x.cz','hasic'])));
+ok('velitel nespravuje cizí obec',err(await as('schval','select nastav_clena($1,$2,$3)',[J,'a@b.cz','velitel'])));
+ok('správce obec založí',!err(await as('velitel',zal,['novy@x.cz'])));const NO=(await db.query(`select id from obce where slug='nova'`)).rows[0].id;
+ok('velitel nové obce je pozvaný',(await as('velitel','select * from seznam_clenu($1)',[NO]))[0]?.role=='velitel');
+await as('velitel','select nastav_clena($1,$2,$3,$4)',[O,'obcan@x.cz','starosta','Jan Novák']);ok('starosta vidí jen základ',await n('obcan','objekty')==1&&await n('obcan','objekty_citlive')==0&&await n('obcan','plany')==0);
+ok('jméno se uloží',(await as('velitel','select * from seznam_clenu($1)',[O])).some(x=>x.jmeno=='Jan Novák'));ok('správce není vidět ostatním',err(await as('schval','select * from spravci')));
 console.log(bad?'SELHALO '+bad:'VSE OK');process.exit(bad?1:0);

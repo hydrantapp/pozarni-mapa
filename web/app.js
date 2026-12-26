@@ -1,20 +1,22 @@
 import { URL_DB, KLIC, OBEC } from './config.js';
 import { ic, IC, MK } from './ikony.js';
 import * as U from './uloziste.js';
+import { trasy } from './trasa.js';
 
 const $ = i => document.getElementById(i);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const TYPY = { H: 'Hydrant', N: 'Požární nádrž', R: 'Rybník' };
 const ST = { schvaleno: ['Schváleno', 'ok'], zavada: ['Závada', 'bad'], neovereno: ['Neověřeno', 'new'] };
 const HL = { ok: 'vypadá v pořádku', zavada: 'je poškozený nebo nepřístupný', nevim: 'neví' };
-const ROLE = { velitel: 'Velitel', schvalovatel: 'Hasič, může schvalovat', hasic: 'Hasič, jen čte', urednik: 'Úředník obce' };
+const ROLE = { velitel: 'Velitel', schvalovatel: 'Hasič, může schvalovat', hasic: 'Hasič, jen čte', starosta: 'Starosta', urednik: 'Úředník obce' };
+const ROLEP = { velitel: 'vše: objekty, plány, schvalování i lidi', schvalovatel: 'čte vše, ověřuje hydranty', hasic: 'čte vše včetně plánů', starosta: 'vidí vodu a základ objektů, bez klíčů a plánů', urednik: 'vidí vodu a základ objektů, bez klíčů a plánů' };
 const ZAKL = [['prijezd', 'Příjezd'], ['osoby', 'Osoby'], ['rizika', 'Rizika']];
 const CITL = [['plyn', 'Uzávěr plynu'], ['voda', 'Uzávěr vody'], ['elektrina', 'Vypnutí elektřiny'], ['klice', 'Klíče'], ['kontakt', 'Kontakt']];
 const SL = 'id,obec_id,typ,nazev,lat,lng,presnost,parametry,popis,hlaseno,stav,urceny,kontrola,foto,od_obcana,vytvoreno,zmeneno';
 const sb = URL_DB && KLIC ? supabase.createClient(URL_DB, KLIC) : null;
 
-let obec = null, voda = [], objekty = null, role = null, user = null, cas = 0, online = false, cekaji = [], trezor = null, clenove = null;
-const S = { tab: 'w', sheet: 'half', inc: null, sel: null, add: null, edit: false, filter: 'all', ucet: false, plan: null };
+let obec = null, voda = [], objekty = null, role = null, user = null, cas = 0, online = false, cekaji = [], trezor = null, clenove = null, spravce = false, obce = [], zdroj = null, rozepsano = false;
+const S = { tab: 'w', sheet: 'half', inc: null, sel: null, add: null, edit: false, filter: 'all', ucet: false, plan: null, clen: null, hledani: null };
 const slug = () => /^#[a-z0-9-]{2,40}$/.test(location.hash) ? location.hash.slice(1) : OBEC;
 const muze = (...r) => r.includes(role), schvaluje = () => muze('velitel', 'schvalovatel'), citlive = () => muze('velitel', 'schvalovatel', 'hasic');
 const den = t => t ? new Date(t).toLocaleDateString('cs-CZ') : 'nikdy';
@@ -31,16 +33,17 @@ const map = L.map('map', { zoomControl: false, minZoom: 8, maxZoom: 19 }).setVie
 L.control.zoom({ position: 'topright', zoomInTitle: 'Přiblížit', zoomOutTitle: 'Oddálit' }).addTo(map);
 L.control.scale({ imperial: false }).addTo(map); map.attributionControl.setPrefix(false);
 const OSM = '© <a href="https://www.openstreetmap.org/copyright">přispěvatelé OpenStreetMap</a>';
+IC.lide = 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7ZM2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.500 2.500 3.500 5.500'; IC.navi = 'M12 3 4 20l8-4 8 4Z';
 let podklad = null, stazena = null;
 async function nactiMapu() {
   const s = slug(), blob = await U.cti('mapa:' + s).catch(() => 0), adr = `mapa/${s}.pmtiles`;
   stazena = blob?.cas || null;
-  let zdroj = blob ? new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob.data], s + '.pmtiles'))) : null;
+  zdroj = blob ? new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob.data], s + '.pmtiles'))) : null;
   if (!zdroj && navigator.onLine) { try { if ((await fetch(adr, { method: 'HEAD' })).ok) zdroj = new pmtiles.PMTiles(new URL(adr, location.href).href); } catch { /* bez vlastní mapy */ } }
   podklad?.remove();
   podklad = zdroj ? protomapsL.leafletLayer({ url: zdroj, flavor: 'light', lang: 'cs', maxDataZoom: 15, attribution: OSM + ' · Protomaps' })
     : L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: OSM });
-  podklad.addTo(map);
+  podklad.addTo(map); trasa = { klic: '' };
 }
 const vrstva = L.layerGroup().addTo(map), moje = L.layerGroup().addTo(map);
 const far = () => $('map').classList.toggle('far', map.getZoom() < 16); map.on('zoomend', far);
@@ -48,12 +51,32 @@ const pin = (p, cls, txt, o = {}) => L.marker([p.lat, p.lng], { title: o.title |
   icon: L.divIcon({ className: 'pin', iconSize: [44, 44], html: `<i class="${cls}"${o.t ? ` data-t="${o.t}"` : ''}>${txt}</i>${o.sub ? `<b>${esc(o.sub)}</b>` : ''}` }) }).addTo(vrstva);
 const metru = (a, b) => Math.round(L.latLng(a.lat, a.lng).distanceTo([b.lat, b.lng]) / 5) * 5;
 const blizko = p => voda.map(w => ({ w, d: metru(w, p) })).sort((a, b) => a.d - b.d);
+/* trasa po cestách: nejdřív se seřadí nejbližší vzdušnou čarou, pak se dopočítá skutečná vzdálenost */
+let trasa = { klic: '' };
+function poCeste() {
+  const a = blizko(S.inc).filter(x => x.w.stav === 'schvaleno').map(x => ({ ...x, vzd: x.d }));
+  const klic = S.inc.lat + ',' + S.inc.lng + '|' + a.map(x => x.w.id + x.w.lat + x.w.lng).join();
+  if (trasa.klic !== klic) {
+    trasa = { klic, stav: zdroj && a.length ? 'pocita' : 'neni', m: {} }; const t = trasa, k = a.filter(x => x.d < 5000).slice(0, 12);
+    if (t.stav === 'pocita') (async () => {
+      const src = new protomapsL.PmtilesSource(zdroj, false); let v = null;
+      for (let n = k.length; n && !v; n = n > 3 ? 3 : n - 1) v = await trasy((c, e) => src.get(c, e), S.inc, k.slice(0, n).map(x => x.w));
+      (v || []).forEach((x, i) => { if (x) t.m[k[i].w.id] = x; }); t.stav = v?.some(Boolean) ? 'hotovo' : 'neni';
+    })().catch(() => t.stav = 'neni').then(() => { if (trasa === t && S.tab === 'z' && S.inc) { render(); ukaz(); } });
+  }
+  return a.map(x => { const c = trasa.m[x.w.id]; return c ? { ...x, d: Math.max(5, Math.round(Math.max(c.d, x.vzd) / 5) * 5), cara: c.cara } : x; }).sort((x, y) => !y.cara - !x.cara || x.d - y.d);
+}
+const navi = (p, t) => `<a class="tl" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat.toFixed(6)},${p.lng.toFixed(6)}&travelmode=driving" target="_blank" rel="noopener">${ic('navi')}${t}</a>`;
 const jeSel = (k, i) => S.sel?.k === k && S.sel.id === i.id ? ' sel' : '';
+let kSig = '';
 function kresli() {
+  const n = S.tab === 'z' && S.inc ? poCeste()[0] : null;
+  const sig = JSON.stringify([S.tab, S.inc, S.sel, S.add?.lat, S.add?.lng, trasa.klic, trasa.stav, (objekty || []).map(o => [o.id, o.lat, o.lng, o.nazev]), voda.map(w => [w.id, w.lat, w.lng, w.stav, w.nazev, w.typ])]);
+  if (sig === kSig) return; kSig = sig; // zbytečné překreslování zdržovalo telefon
   vrstva.clearLayers();
   if (S.tab === 'z' && S.inc) {
-    const n = blizko(S.inc).find(a => a.w.stav === 'schvaleno');
-    if (n) for (const [c, w] of [['#1b1715', 8], ['#ffd800', 4]]) L.polyline([[S.inc.lat, S.inc.lng], [n.w.lat, n.w.lng]], { color: c, weight: w, interactive: false }).addTo(vrstva);
+    if (n) { const c = n.cara, a = [S.inc.lat, S.inc.lng], b = [n.w.lat, n.w.lng], l = c ? [a, ...c, b] : [a, b];
+      for (const [barva, w] of [['#1b1715', 9], ['#ffd800', 5]]) L.polyline(l, { color: barva, weight: w, interactive: false, dashArray: c ? null : '10 10' }).addTo(vrstva); }
     pin(S.inc, 'fire', '', { quiet: 1, z: -500 });
   }
   (objekty || []).forEach(o => pin(o, 'ob' + jeSel('o', o), ic('house'), { title: o.nazev }).on('click', () => S.add || vyber('o', o.id)));
@@ -62,7 +85,7 @@ function kresli() {
 }
 function ukaz() {
   if (S.tab === 'z' && S.inc && !S.sel) {
-    const n = blizko(S.inc).find(a => a.w.stav === 'schvaleno'), b = L.latLngBounds([[S.inc.lat, S.inc.lng]]); if (n) b.extend([n.w.lat, n.w.lng]);
+    const n = poCeste()[0], b = L.latLngBounds([[S.inc.lat, S.inc.lng]]); if (n) { b.extend([n.w.lat, n.w.lng]); n.cara?.forEach(p => b.extend(p)); }
     map.fitBounds(b, { paddingTopLeft: [50, 80], paddingBottomRight: [70, 50], maxZoom: 17 });
   } else { const a = S.sel && (S.sel.k === 'w' ? voda : objekty || []).find(i => i.id === S.sel.id); if (a) map.panTo([a.lat, a.lng]); }
 }
@@ -111,13 +134,14 @@ async function obnov(tise = true) {
   try {
     const s = slug(), { data: { session } } = await sb.auth.getSession(); user = session?.user || user;
     if (session) await odesli();
-    const o = (await q(sb.from('obce').select('*').eq('slug', s)))[0]; if (!o) throw chyba('Obec v databázi není');
+    obce = await q(sb.from('obce').select('id,slug,nazev,lat,lng,zoom').order('nazev')); const o = obce.find(o => o.slug === s); if (!o) throw chyba('Obec v databázi není');
     const novaVoda = await vse(() => sb.from('voda').select(SL).eq('obec_id', o.id).order('nazev').order('id'));
     if (session) {
-      role = (await q(sb.rpc('moje_clenstvi'))).find(c => c.obec_id === o.id)?.role || null;
+      const cl = await q(sb.rpc('moje_clenstvi')); spravce = await q(sb.rpc('jsem_spravce')).catch(() => false);
+      role = cl.find(c => c.obec_id === o.id)?.role || null;
       if (!citlive() && trezor) { await U.smaz('trezor:' + s); trezor = null; }
       objekty = role ? await nactiObjekty(o.id) : null;
-    } else { role = null; objekty = null; }
+    } else { role = null; objekty = null; spravce = false; }
     if (s !== slug()) return;
     const prvni = !obec || obec.id !== o.id; obec = o; voda = novaVoda; cas = Date.now(); online = true;
     await U.uloz('obec:' + s, { obec: o, voda: novaVoda, cas, role }).catch(() => 0);
@@ -134,7 +158,7 @@ async function nactiObjekty(id) {
   if (pl.length) { const u = await q(sb.storage.from('plany').createSignedUrls(pl.map(p => p.cesta), 3600)); pl.forEach((p, i) => p.img = u[i]?.signedUrl || ''); }
   return ob.map(o => ({ ...o, c: ci.find(c => c.objekt_id === o.id) || {}, plany: pl.filter(p => p.objekt_id === o.id) }));
 }
-const pise = () => S.add || S.edit || S.plan || S.ucet || $('panel').contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName);
+const pise = () => rozepsano || S.add || S.edit || S.plan || S.ucet || $('panel').contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName);
 async function zaradit(f) {
   await U.doFronty({ cas: Date.now() + Math.random(), obec: obec.id, uid: user.id, ...f });
   cekaji = await U.fronta(); promitni(); render();
@@ -170,10 +194,12 @@ const V = {
   z() {
     const tl = `<button data-act="incgps">Hoří tady, kde stojím</button>`;
     if (!S.inc) return `<h2>Kde hoří?</h2><p>Klepněte do mapy, vyberte objekt, nebo použijte svou polohu.</p><div>${tl}</div>`;
-    const a = blizko(S.inc), f = a.filter(x => x.w.stav === 'schvaleno'), n = f[0], o = (objekty || []).find(o => o.id === S.inc.obj);
-    return `<h2>${o ? esc(o.nazev) : 'Zvolené místo zásahu'}</h2>${n ? `<div class="first"><header><span class="dot">${ic(n.w.typ)}</span><h3>${esc(n.w.nazev)}</h3></header><big>${n.d} <small>m</small></big><div class="facts"><div><span>Hadice, nejméně</span>${Math.max(1, Math.ceil(n.d / 20))} × 20 m</div><div><span>Kontrola</span>${den(n.w.kontrola)}${stare(n.w) ? ', starší než rok' : ''}</div></div><p>${[n.w.parametry, n.w.popis].filter(Boolean).map(esc).join('<br>')}${n.w.urceny ? '' : '<br>Není určený zdroj požární vody'}</p></div>` : '<p class="warn">Žádný zdroj není označený jako funkční.</p>'}`
-      + (n ? a.filter(x => x.w.stav !== 'schvaleno' && x.d < n.d).slice(0, 3).map(x => `<p class="warn"><b>Nespoléhat: ${esc(x.w.nazev)}, ${x.d} m.</b> ${ST[x.w.stav][0]}${x.w.popis ? ': ' + esc(x.w.popis) : ''}</p>`).join('') : '')
-      + (f.length > 1 ? `<div><h3>Další funkční zdroje</h3><ul class="list">${f.slice(1, 4).map(x => radek(x.w, `<b>${x.d} m</b>`)).join('')}</ul></div>` : '') + (o ? karta(o) : '') + `<div>${tl}</div>`;
+    const f = poCeste(), n = f[0], o = (objekty || []).find(o => o.id === S.inc.obj);
+    const jak = n?.cara ? `<div><span>Vzdušnou čarou</span>${n.vzd} m</div>` : '';
+    return `<h2>${o ? esc(o.nazev) : 'Zvolené místo zásahu'}</h2>${n ? `<div class="first"><header><span class="dot">${ic(n.w.typ)}</span><h3>${esc(n.w.nazev)}</h3></header><div><big>${n.d} <small>m</small></big><p>${n.cara ? 'po cestě' : trasa.stav === 'pocita' ? 'vzdušnou čarou, počítám cestu…' : 'jen vzdušnou čarou, cestu se nepodařilo najít'}</p></div><div class="facts"><div><span>Hadice, nejméně</span>${Math.max(1, Math.ceil(n.d / 20))} × 20 m</div>${jak}<div><span>Kontrola</span>${den(n.w.kontrola)}${stare(n.w) ? ', starší než rok' : ''}</div></div><p>${[n.w.parametry, n.w.popis].filter(Boolean).map(esc).join('<br>')}${n.w.urceny ? '' : '<br>Není určený zdroj požární vody'}</p></div>` : '<p class="warn">Žádný zdroj není označený jako funkční.</p>'}`
+      + `<div class="row">${navi(S.inc, 'Navigovat k zásahu')}${n ? navi(n.w, 'Navigovat k vodě') : ''}</div>`
+      + (n ? blizko(S.inc).filter(x => x.w.stav !== 'schvaleno' && x.d < n.vzd).slice(0, 3).map(x => `<p class="warn"><b>Nespoléhat: ${esc(x.w.nazev)}, ${x.d} m vzdušnou čarou.</b> ${ST[x.w.stav][0]}${x.w.popis ? ': ' + esc(x.w.popis) : ''}</p>`).join('') : '')
+      + (f.length > 1 ? `<div><h3>Další funkční zdroje</h3><ul class="list">${f.slice(1, 4).map(x => radek(x.w, `<b>${x.d} m</b>${x.cara ? 'po cestě' : 'vzduchem'}`)).join('')}</ul></div>` : '') + (o ? karta(o) : '') + `<div>${tl}</div><p class="soft">Trasa vychází z uložené mapy a nezná uzavírky ani jednosměrky. Aktuální provoz ukáže navigace, ta potřebuje signál.</p>`;
   },
   w() {
     if (S.add) return S.add.lat == null ? umisti('Nový hydrant') : `<h2>Nový hydrant</h2><p>Přetažením žluté značky polohu ještě opravíte.</p><p class="warn" id="dup" hidden></p><form id="fw"><label for="w-foto">Fotografie<input id="w-foto" type="file" accept="image/*"></label><div id="prev"></div><p class="soft">Vyfoťte hydrant i okolí, bez lidí a značek aut.</p>${pole('w-nazev', 'Kde to je', '', 'required placeholder="např. vedle zastávky"').replace('"100"', '"60"')}${role ? `<label for="w-typ">Typ<select id="w-typ">${Object.entries(TYPY).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>` : ''}<label for="w-hl">Stav na pohled<select id="w-hl"><option value="nevim">Nevím</option><option value="ok">Vypadá v pořádku</option><option value="zavada">Je poškozený nebo nepřístupný</option></select></label>${pole('w-popis', 'Popis', '', 'DLOUHE')}<div class="row"><button class="go">Odeslat k ověření</button><button type="button" data-act="zrus">Zrušit</button></div></form>`;
@@ -203,10 +229,19 @@ const V = {
   ucet() {
     const z = '<div><button data-act="zavri">Zpět na mapu</button></div>';
     const off = `<form id="foff"><h3>Offline režim</h3><p>${stazena ? 'Mapa je v telefonu, stažená ' + kdy(stazena) + '.' : 'Mapa zatím v telefonu není.'}${citlive() ? trezor ? ` Objekty a plány jsou stažené ${kdy(trezor.cas)}.` : ' Objekty a plány zatím stažené nejsou.' : ''}</p>${citlive() ? pole('f-heslo', 'Heslo k offline objektům a plánům, aspoň 10 znaků', '', 'type="password" minlength="10" autocomplete="new-password" required') + pole('f-heslo2', 'Heslo znovu', '', 'type="password" autocomplete="new-password" required') + '<p class="soft">Heslo si zapamatujte, obnovit nejde. Bez něj data v telefonu nikdo nepřečte. Po změně plánů stáhněte data znovu.</p>' : ''}<div><button class="go">Stáhnout do telefonu</button></div></form>`;
-    if (!user) return z + (S.mail ? `<h2>Zadejte kód</h2><p>Poslali jsme ho na ${esc(S.mail)}.</p><form id="fkod">${pole('l-kod', 'Kód z e-mailu', '', 'inputmode="numeric" autocomplete="one-time-code" required')}<div class="row"><button class="go">Přihlásit</button><button type="button" data-act="jiny">Jiný e-mail</button></div></form>` : `<h2>Přihlášení</h2><p>Heslo nepotřebujete, na e-mail vám přijde kód. E-mail slouží jen k přihlášení a proti falešným hlášením, na mapě se neukazuje.</p><form id="fmail">${pole('l-mail', 'E-mail', '', 'type="email" autocomplete="email" required')}<div><button class="go">Poslat kód</button></div></form>`) + off;
-    return z + `<h2>${esc(user.email)}</h2><p>${role ? ROLE[role] + ', ' + esc(obec?.nazev) : 'Občan'}</p>` + off
-      + (role === 'velitel' && online ? `<form id="fclen"><h3>Lidé s přístupem</h3><ul class="list">${(clenove || []).map(c => `<li style="display:flex;gap:8px;align-items:center;padding:10px 0"><span style="flex:1"><b>${esc(c.email)}</b><span class="soft">${ROLE[c.role]}${c.ceka ? ', čeká na první přihlášení' : ''}</span></span>${c.email === user.email ? '' : `<button type="button" data-odeber="${esc(c.email)}">Odebrat</button>`}</li>`).join('')}</ul>${pole('m-mail', 'E-mail', '', 'type="email" required')}<label for="m-role">Oprávnění<select id="m-role">${['hasic', 'schvalovatel', 'velitel', 'urednik'].map(r => `<option value="${r}">${ROLE[r]}</option>`).join('')}</select></label><div><button class="go">Přidat nebo změnit</button></div></form>` : '')
+    const vo = obce.length > 1 ? `<label for="u-obec">Zobrazená obec<select id="u-obec">${obce.map(o => `<option value="${o.slug}" ${o.slug === slug() ? 'selected' : ''}>${esc(o.nazev)}</option>`).join('')}</select></label>` : '';
+    if (!user) return z + (S.mail ? `<h2>Zadejte kód</h2><p>Poslali jsme ho na ${esc(S.mail)}.</p><form id="fkod">${pole('l-kod', 'Kód z e-mailu', '', 'inputmode="numeric" autocomplete="one-time-code" required')}<div class="row"><button class="go">Přihlásit</button><button type="button" data-act="jiny">Jiný e-mail</button></div></form>` : `<h2>Přihlášení</h2><p>Heslo nepotřebujete, na e-mail vám přijde kód. E-mail slouží jen k přihlášení a proti falešným hlášením, na mapě se neukazuje. Na tomto zařízení pak zůstanete přihlášení, dokud se neodhlásíte. V anonymním okně si to prohlížeč nepamatuje.</p><form id="fmail">${pole('l-mail', 'E-mail', '', 'type="email" autocomplete="email" required')}<div><button class="go">Poslat kód</button></div></form>`) + vo + off;
+    return z + `<h2>${esc(user.email)}</h2><p>${[spravce ? 'Správce aplikace' : '', role ? ROLE[role] + ', ' + esc(obec?.nazev) : spravce ? '' : 'Občan'].filter(Boolean).join('<br>')}</p>` + vo + off
       + '<div><button data-act="odhlas">Odhlásit</button></div>';
+  },
+  s() {
+    if (!online) return '<h2>Správa</h2><p>Správa lidí a obcí potřebuje připojení.</p>';
+    if (S.clen) { const c = S.clen, ja = c.email === user.email && !spravce;
+      return `<div><button data-act="szpet">Zpět na seznam</button></div><h2>${c.email ? 'Upravit člověka' : 'Přidat člověka'}</h2><form id="fclen">${pole('m-jmeno', 'Jméno', c.jmeno, 'autocomplete="off"').replace('"100"', '"80"')}${pole('m-mail', 'E-mail, kterým se přihlašuje', c.email, 'type="email" required autocomplete="off"' + (c.email ? ' readonly' : ''))}<fieldset><legend>Oprávnění</legend>${Object.keys(ROLE).map(k => `<label class="volba" for="r-${k}"><input id="r-${k}" type="radio" name="role" value="${k}" ${(c.role || 'hasic') === k ? 'checked' : ''} ${ja ? 'disabled' : ''}><span><b>${ROLE[k]}</b><span class="soft">${ROLEP[k]}</span></span></label>`).join('')}</fieldset><div class="row"><button class="go">Uložit</button>${c.email && !ja ? `<button type="button" data-odeber="${esc(c.email)}">Odebrat přístup</button>` : ''}</div>${c.email ? '' : '<p class="soft">Oprávnění dostane, jakmile se poprvé přihlásí tímto e-mailem. Pozvánka se sama neposílá, dejte mu adresu aplikace.</p>'}</form>`; }
+    const h = S.hledani;
+    if (h) return `<div><button data-act="szpet">Zpět na seznam</button></div><h2>Přidat obec</h2>${h.misto ? `<p>${esc(h.misto.display_name)}</p><form id="fobec">${pole('b-nazev', 'Název', h.nazev, 'required').replace('"100"', '"60"')}${pole('b-slug', 'Zkratka do adresy', h.slug, 'required pattern="[a-z0-9\\-]{2,40}"')}${pole('b-velitel', 'E-mail velitele, nepovinné', '', 'type="email"')}<p class="soft">Bez e-mailu budete velitelem vy.</p><div><button class="go">Založit obec</button></div></form>` : `<form id="fhledej">${pole('b-hledej', 'Název obce', h.nazev, 'required')}<div><button class="go">Najít</button></div></form>${h.vysledky ? h.vysledky.length ? `<ul class="list">${h.vysledky.map((v, i) => `<li><button data-misto="${i}"><span class="dot ob">${ic('house')}</span><span><b>${esc(v.display_name.split(',')[0])}</b><span class="soft">${esc(v.display_name.split(',').slice(1).join(','))}</span></span><span></span></button></li>`).join('')}</ul><p class="soft">Hledání: OpenStreetMap Nominatim</p>` : '<p>Nic jsem nenašel, zkuste přidat okres.</p>' : ''}`}`;
+    return `<h2>Lidé, ${esc(obec?.nazev)}</h2><div><button class="go" data-act="novyclen">${ic('plus')}Přidat člověka</button></div>${clenove ? clenove.length ? `<ul class="list">${clenove.map((c, i) => `<li><button data-clen="${i}"><span class="dot ob">${ic('lide')}</span><span><b>${esc(c.jmeno || c.email)}</b><span class="soft">${c.jmeno ? esc(c.email) : ''}${c.ceka ? (c.jmeno ? '<br>' : '') + 'ještě se nepřihlásil' : ''}</span></span><span><span class="chip">${ROLE[c.role].split(',')[0]}</span></span></button></li>`).join('')}</ul>` : '<p>Zatím nikdo.</p>' : '<p>Načítám…</p>'}`
+      + (spravce ? `<h2>Obce</h2><ul class="list">${obce.map(o => `<li><button data-obec="${o.slug}"><span class="dot ob">${ic('house')}</span><span><b>${esc(o.nazev)}</b><span class="soft">#${o.slug}</span></span><span>${o.slug === slug() ? '<span class="chip">zobrazená</span>' : 'Otevřít'}</span></button></li>`).join('')}</ul><div><button data-act="novaobec">${ic('plus')}Přidat obec</button></div>` : '');
   }
 };
 function hlava() {
@@ -214,24 +249,24 @@ function hlava() {
   $('stav').textContent = !sb ? 'Aplikace není nastavená' : (cekaji.length ? `Čeká na odeslání: ${cekaji.length} · ` : '') + (online ? 'Aktualizováno ' + kdy(cas) : cas ? 'Bez spojení, data z ' + kdy(cas) : 'Zatím žádná data');
   $('ucet').textContent = user ? 'Účet' : 'Přihlásit';
 }
-let posl = '';
+let posl = '', posledni = '';
 function render() {
-  if (!role) S.tab = S.tab === 'o' ? 'w' : S.tab;
-  document.querySelectorAll('nav button').forEach(b => { const t = b.dataset.tab, c = schvaluje() && t === 'w' ? voda.filter(w => w.stav === 'neovereno').length : 0; b.hidden = !role && t !== 'w';
-    b.innerHTML = ic({ z: 'fire', w: 'drop', o: 'house' }[t]) + { z: 'Zásah', w: 'Voda', o: 'Objekty' }[t] + (c ? `<em aria-label="čeká na ověření">${c}</em>` : ''); b.setAttribute('aria-pressed', t === S.tab && !S.ucet); });
-  if (!role && S.tab === 'z') S.tab = 'w';
+  const smi = { z: role, w: true, o: role, s: role === 'velitel' || spravce }; if (!smi[S.tab]) S.tab = 'w';
+  document.querySelectorAll('nav button').forEach(b => { const t = b.dataset.tab, c = schvaluje() && t === 'w' ? voda.filter(w => w.stav === 'neovereno').length : 0; b.hidden = !smi[t];
+    const h = ic({ z: 'fire', w: 'drop', o: 'house', s: 'lide' }[t]) + { z: 'Zásah', w: 'Voda', o: 'Objekty', s: 'Správa' }[t] + (c ? `<em aria-label="čeká na ověření">${c}</em>` : ''); if (b.h !== h) b.innerHTML = b.h = h; b.setAttribute('aria-pressed', t === S.tab && !S.ucet); });
   hlava(); $('kob').hidden = !role;
   const u = S.add && S.add.lat == null;
-  $('hint').textContent = u ? 'Najeďte značkou na místo' : { z: 'Klepněte do mapy, kde hoří', w: 'Klepněte na zdroj', o: 'Klepněte na objekt' }[S.tab];
-  $('panel').innerHTML = !sb ? '<h2>Chybí nastavení</h2><p>Vyplňte soubor config.js podle návodu.</p>' : S.ucet ? V.ucet() : V[S.tab]();
+  $('hint').textContent = u ? 'Najeďte značkou na místo' : { z: 'Klepněte do mapy, kde hoří', w: 'Klepněte na zdroj', o: 'Klepněte na objekt', s: '' }[S.tab]; $('hint').hidden = !$('hint').textContent;
+  const html = !sb ? '<h2>Chybí nastavení</h2><p>Vyplňte soubor config.js podle návodu.</p>' : S.ucet ? V.ucet() : V[S.tab]();
+  if (html !== posledni) { $('panel').innerHTML = posledni = html; rozepsano = false; } // stejný obsah se nepřepisuje, aby neutíkal pod prstem
   $('cross').toggleAttribute('hidden', !u); $('sheet').dataset.s = u ? 'auto' : S.sheet;
-  const k = [S.tab, S.sel?.id, !!S.add, S.edit, S.ucet, !!S.mail].join(); if (k !== posl) { posl = k; $('body').scrollTop = 0; }
+  const k = [S.tab, S.sel?.id, S.add ? S.add.lat == null ? 1 : 2 : 0, S.edit, S.ucet, !!S.mail, S.clen?.email, !!S.hledani].join(); if (k !== posl) { posl = k; $('body').scrollTop = 0; }
   kresli(); duplicita(); fotka(); plan();
 }
 function duplicita() { const e = $('dup'); if (!e || S.add?.lat == null) return; const n = blizko(S.add)[0]; e.hidden = !(n && n.d <= 40); if (n) e.textContent = `Jen ${n.d} m odtud už je „${n.w.nazev}“. Není to tentýž?`; }
 let fotoUrl = {};
 async function fotka() {
-  const w = S.sel?.k === 'w' && voda.find(w => w.id === S.sel.id), e = $('foto'); if (!e || !w?.foto) return;
+  const w = S.sel?.k === 'w' && voda.find(w => w.id === S.sel.id), e = $('foto'); if (!e || !w?.foto || e.firstChild) return;
   const ce = cekaji.find(f => f.data?.foto === w.foto); let u = fotoUrl[w.foto];
   if (!u) { try { u = ce?.foto ? URL.createObjectURL(ce.foto) : (await q(sb.storage.from('fotky').createSignedUrl(w.foto, 3600))).signedUrl; } catch { return; } fotoUrl[w.foto] = u; setTimeout(() => delete fotoUrl[w.foto], 3e6); }
   if (e.isConnected) { const i = new Image(); i.className = 'photo'; i.alt = 'Fotografie hydrantu'; i.src = u; e.replaceChildren(i); }
@@ -272,26 +307,33 @@ function vyber(k, id) {
   if (S.sheet === 'min') S.sheet = 'half'; render(); ukaz();
 }
 map.on('click', e => { if (S.add || S.ucet || S.tab !== 'z') return; S.inc = { lat: e.latlng.lat, lng: e.latlng.lng }; S.sel = null; render(); ukaz(); });
-{ let y = 0; const g = $('grab'), o = ['min', 'half', 'full']; g.onpointerdown = e => { y = e.clientY; g.setPointerCapture(e.pointerId); };
-  g.onpointerup = e => { const d = e.clientY - y; if (Math.abs(d) > 20) { S.sheet = o[Math.max(0, Math.min(2, o.indexOf(S.sheet) + (d < 0 ? 1 : -1)))]; $('sheet').dataset.s = S.sheet; } };
-  g.onclick = e => { if (e.detail && Math.abs(e.clientY - y) > 20) return; S.sheet = S.sheet === 'half' ? 'full' : 'half'; $('sheet').dataset.s = S.sheet; }; }
-document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.tab = b.dataset.tab; S.sel = S.add = null; S.edit = S.ucet = false; if (S.sheet === 'min') S.sheet = 'half'; render(); ukaz(); };
-const ucet = () => { S.ucet = true; S.sel = S.add = null; S.edit = false; S.sheet = 'full'; render(); if (role === 'velitel' && online) nactiCleny(); };
+{ // panel jde za prstem, po puštění doskočí na nejbližší výšku
+  const g = $('grab'), sh = $('sheet'), M = document.querySelector('main'); let y0 = 0, h0 = 0, tah = false, dole = false;
+  const vyska = { min: () => 102, half: () => M.clientHeight * .46, full: () => M.clientHeight * .88 };
+  g.onpointerdown = e => { if (sh.dataset.s === 'auto') return; dole = true; tah = false; y0 = e.clientY; h0 = sh.offsetHeight; g.setPointerCapture(e.pointerId); };
+  g.onpointermove = e => { if (!dole) return; const d = y0 - e.clientY; if (!tah && Math.abs(d) < 8) return; tah = true; sh.style.transition = 'none'; sh.style.height = Math.max(102, Math.min(vyska.full(), h0 + d)) + 'px'; };
+  const pust = () => { if (!dole) return; dole = false; if (!tah) return; const h = sh.offsetHeight; S.sheet = Object.keys(vyska).sort((a, b) => Math.abs(vyska[a]() - h) - Math.abs(vyska[b]() - h))[0]; sh.style.transition = sh.style.height = ''; sh.dataset.s = S.sheet; };
+  g.onpointerup = g.onpointercancel = pust;
+  g.onclick = () => { if (tah) { tah = false; return; } if (sh.dataset.s === 'auto') return; S.sheet = S.sheet === 'half' ? 'full' : 'half'; sh.dataset.s = S.sheet; };
+}
+document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.tab = b.dataset.tab; S.sel = S.add = S.clen = S.hledani = null; if (S.tab === 's') { S.sheet = 'full'; if (online) nactiCleny(); } S.edit = S.ucet = false; if (S.sheet === 'min') S.sheet = 'half'; render(); ukaz(); };
+const ucet = () => { S.ucet = true; S.sel = S.add = null; S.edit = false; S.sheet = 'full'; render(); };
 $('ucet').onclick = ucet;
-const nactiCleny = () => akce(async () => { clenove = await q(sb.rpc('seznam_clenu', { p_obec: obec.id })); if (S.ucet) render(); });
+const nactiCleny = () => akce(async () => { clenove = await q(sb.rpc('seznam_clenu', { p_obec: obec.id })); if (S.tab === 's') render(); });
 const A = {
   pridat() { if (!user) { toast('Nejdřív se prosím přihlaste e-mailem'); return ucet(); } S.add = {}; S.sel = null; },
   zrus() { S.add = null; S.edit = false; }, zpet() { S.sel = null; }, uprav() { S.edit = true; }, zavri() { S.ucet = false; S.sheet = 'half'; }, jiny() { S.mail = null; },
-  tady() { const c = map.getCenter(), g = S.add.gps, p = g && L.latLng(g.lat, g.lng).distanceTo(c) < 1 ? g.presnost : null; S.add = { lat: c.lat, lng: c.lng, presnost: p }; S.sheet = 'half'; },
-  async gps() { const a = S.add; try { const p = await poloha(); if (S.add !== a) return; a.gps = p; a.presnost = p.presnost; map.setView([p.lat, p.lng], 18, { animate: false }); } catch (e) { toast(e.message); } },
+  tady() { map.invalidateSize({ animate: false }); const c = map.getCenter(), g = S.add.gps, p = g && L.latLng(g.lat, g.lng).distanceTo(c) < 1 ? g.presnost : null; S.add = { lat: c.lat, lng: c.lng, presnost: p }; S.sheet = 'half'; },
+  async gps() { const a = S.add; try { const p = await poloha(); if (S.add !== a) return; a.gps = p; a.presnost = p.presnost; map.invalidateSize({ animate: false }); map.setView([p.lat, p.lng], 18, { animate: false }); } catch (e) { toast(e.message); } },
   async incgps() { try { const p = await poloha(); S.inc = p; S.sel = null; render(); ukaz(); } catch (e) { toast(e.message); } },
   incobj() { const o = objekty.find(o => o.id === S.sel.id); S.tab = 'z'; S.inc = { lat: o.lat, lng: o.lng, obj: o.id }; S.sel = null; setTimeout(ukaz); },
   smazw() { const w = voda.find(w => w.id === S.sel.id); if (!confirm(`Smazat „${w.nazev}“? Nejde to vrátit.`)) return;
     akce(async () => { if (!(await q(sb.from('voda').delete().eq('id', w.id).select('id'))).length) throw chyba('Nepodařilo se smazat'); if (w.foto) await sb.storage.from('fotky').remove([w.foto]); S.sel = null; await obnov(); render(); }, 'Smazáno'); },
   smazo() { const o = objekty.find(o => o.id === S.sel.id); if (!confirm(`Smazat objekt „${o.nazev}“ i s plány? Nejde to vrátit.`)) return;
     akce(async () => { await q(sb.from('objekty').delete().eq('id', o.id)); if (o.plany?.length) await sb.storage.from('plany').remove(o.plany.map(p => p.cesta)); S.sel = null; await obnov(); render(); }, 'Smazáno'); },
+  novyclen() { S.clen = { email: '', role: 'hasic', jmeno: '' }; }, novaobec() { S.hledani = { nazev: '' }; }, szpet() { if (S.hledani?.misto) S.hledani.misto = null; else S.clen = S.hledani = null; },
   async odhlas() { if (cekaji.length && !confirm('V telefonu jsou neodeslané změny. Odešlou se až po dalším přihlášení tímto účtem. Odhlásit?')) return;
-    await sb.auth.signOut({ scope: 'local' }); await U.smaz('trezor:' + slug()); const c = await U.cti('obec:' + slug()); if (c) await U.uloz('obec:' + slug(), { ...c, role: null }); trezor = objekty = role = user = clenove = null; S.ucet = false; S.tab = 'w'; S.sheet = 'half'; render(); },
+    await sb.auth.signOut({ scope: 'local' }); await U.smaz('trezor:' + slug()); const c = await U.cti('obec:' + slug()); if (c) await U.uloz('obec:' + slug(), { ...c, role: null }); trezor = objekty = role = user = clenove = null; spravce = false; S.ucet = false; S.tab = 'w'; S.sheet = 'half'; render(); },
   csv() { const c = s => { s = String(s ?? '').replace(/^[=+@\t\r-]/, "'$&"); return '"' + s.replace(/"/g, '""') + '"'; };
     const t = '\ufeff' + [['Název', 'Typ', 'Parametry', 'Šířka', 'Délka', 'Stav', 'Určený zdroj', 'Poslední kontrola', 'Popis', 'Přidal občan'], ...voda.map(w => [w.nazev, TYPY[w.typ], w.parametry, w.lat.toFixed(6).replace('.', ','), w.lng.toFixed(6).replace('.', ','), ST[w.stav][0], w.urceny ? 'ano' : 'ne', den(w.kontrola), w.popis, w.od_obcana ? 'ano' : 'ne'])].map(r => r.map(c).join(';')).join('\r\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv' })); a.download = `voda-${slug()}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
@@ -299,30 +341,42 @@ const A = {
 $('panel').onclick = async e => { const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.plan) { S.plan = { o: b.dataset.plan, i: +b.dataset.i }; return plan(); }
   if (b.dataset.open) return vyber(b.dataset.open, b.dataset.id);
-  if (b.dataset.odeber) { if (confirm(`Odebrat přístup: ${b.dataset.odeber}?`)) await akce(() => q(sb.rpc('nastav_clena', { p_obec: obec.id, p_email: b.dataset.odeber, p_role: null })), 'Přístup odebrán'); return nactiCleny(); }
+  if (b.dataset.odeber) { if (confirm(`Odebrat přístup: ${b.dataset.odeber}?`)) await akce(() => q(sb.rpc('nastav_clena', { p_obec: obec.id, p_email: b.dataset.odeber, p_role: null })), 'Přístup odebrán').then(() => S.clen = null); return nactiCleny(); }
+  if (b.dataset.clen) { S.clen = clenove[+b.dataset.clen]; return render(); }
+  if (b.dataset.obec) { if (b.dataset.obec !== slug()) location.hash = b.dataset.obec; return; }
+  if (b.dataset.misto) { const h = S.hledani; h.misto = h.vysledky[+b.dataset.misto]; h.nazev = h.misto.display_name.split(',')[0]; h.slug = h.nazev.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40); if (obce.some(o => o.slug === h.slug)) h.slug += '-2'; return render(); }
   const f = A[b.dataset.act]; if (f) { await f(); render(); } };
+$('panel').addEventListener('input', () => rozepsano = true);
 $('panel').onchange = async e => {
-  if (e.target.id === 'filter') { S.filter = e.target.value; render(); }
+  if (e.target.id === 'u-obec') { location.hash = e.target.value; return; }
+  if (e.target.id === 'filter') { S.filter = e.target.value; rozepsano = false; render(); }
   if (e.target.id === 'w-foto' && e.target.files[0]) { const a = S.add; try { const r = await zmensi(e.target.files[0], 1280, .78); a.foto = r.b; const i = new Image(); i.className = 'photo'; i.alt = 'Náhled'; i.src = URL.createObjectURL(r.b); $('prev')?.replaceChildren(i); } catch (x) { toast(x.message); } }
 };
 const v = i => $(i).value.trim();
 const F = {
-  async fmail() { const m = v('l-mail'); await q(sb.auth.signInWithOtp({ email: m })); S.mail = m; render(); },
-  async fkod() { const d = await q(sb.auth.verifyOtp({ email: S.mail, token: v('l-kod').replace(/\s/g, ''), type: 'email' })); user = d.user; S.mail = null; S.ucet = false; S.sheet = 'half'; await obnov(); render(); toast(role ? 'Přihlášeno: ' + ROLE[role] : 'Přihlášeno'); },
+  async fmail() { const m = v('l-mail'); try { await q(sb.auth.signInWithOtp({ email: m })); } catch (e) { throw jeSit(e) ? e : chyba(/sending/i.test(e.message) ? 'E-mail se nepodařilo odeslat. Zkontrolujte SMTP v Supabase.' : e.status === 429 ? 'Moc pokusů, zkuste to za minutu.' : e.message); } S.mail = m; render(); },
+  async fkod() { const d = await q(sb.auth.verifyOtp({ email: S.mail, token: v('l-kod').replace(/\s/g, ''), type: 'email' })); user = d.user; navigator.storage?.persist?.().catch(() => 0); S.mail = null; rozepsano = false; S.ucet = false; S.sheet = 'half'; await obnov(); render(); toast(role ? 'Přihlášeno: ' + ROLE[role] : 'Přihlášeno'); },
   async fodem() { try { objekty = await U.odemkni($('o-heslo').value, trezor); } catch { throw chyba('Heslo nesouhlasí'); } render(); },
-  async foff() { const h = citlive() ? $('f-heslo').value : null; if (h !== null && h !== $('f-heslo2').value) throw chyba('Hesla se neshodují'); toast('Stahuji…'); await stahni(h); render(); },
-  async fclen() { await q(sb.rpc('nastav_clena', { p_obec: obec.id, p_email: v('m-mail'), p_role: v('m-role') })); toast('Uloženo'); await nactiCleny(); },
-  async fw() { const id = crypto.randomUUID(), a = S.add, d = { id, obec_id: obec.id, typ: $('w-typ') ? v('w-typ') : 'H', nazev: v('w-nazev'), lat: a.lat, lng: a.lng, presnost: a.presnost ?? null, popis: v('w-popis'), hlaseno: v('w-hl'), foto: a.foto ? `${obec.id}/${user.id}/${id}.jpg` : null }; S.add = null; S.sel = { k: 'w', id }; await zaradit({ druh: 'novy', data: d, foto: a.foto || null }); },
-  async fk(b) { const w = voda.find(w => w.id === S.sel.id); await zaradit({ druh: 'kontrola', id: w.id, zmeneno: w.zmeneno, data: { stav: b.value, parametry: v('k-par'), popis: v('k-popis'), urceny: !!v('k-urc'), kontrola: new Date().toISOString() } }); render(); },
+  async foff() { const h = citlive() ? $('f-heslo').value : null; rozepsano = false; if (h !== null && h !== $('f-heslo2').value) throw chyba('Hesla se neshodují'); toast('Stahuji…'); await stahni(h); render(); },
+  async fclen() { const role = document.querySelector('#fclen [name=role]:checked').value; await q(sb.rpc('nastav_clena', { p_obec: obec.id, p_email: v('m-mail'), p_role: role, p_jmeno: v('m-jmeno') })); S.clen = null; rozepsano = false; toast('Uloženo'); await nactiCleny(); },
+  async fhledej() { const h = S.hledani; h.nazev = v('b-hledej'); const o = await fetch('https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q: h.nazev, countrycodes: 'cz', format: 'jsonv2', limit: 8, 'accept-language': 'cs', featureType: 'settlement' })); if (!o.ok) throw chyba('Hledání teď nefunguje, zkuste to za chvíli'); h.vysledky = await o.json(); rozepsano = false; render(); },
+  async fobec() { const h = S.hledani, m = h.misto, [j, sv, z, vy] = m.boundingbox.map(Number), sl = v('b-slug'), o = .02, r = (a, b, st) => Math.abs(b - a) > .4 ? [st - .2, st + .2] : [a - o, b + o], [z2, v2] = r(z, vy, +m.lon), [j2, s2] = r(j, sv, +m.lat);
+    await q(sb.rpc('zaloz_obec', { p_slug: sl, p_nazev: v('b-nazev'), p_lat: +m.lat, p_lng: +m.lon, p_zapad: z2, p_jih: j2, p_vychod: v2, p_sever: s2, p_velitel: v('b-velitel') })); S.hledani = null; rozepsano = false; toast('Obec založena. Mapu do telefonu vytvoří nejbližší nasazení na GitHubu.'); await obnov(); render(); },
+  async fw() { const id = crypto.randomUUID(), a = S.add, d = { id, obec_id: obec.id, typ: $('w-typ') ? v('w-typ') : 'H', nazev: v('w-nazev'), lat: a.lat, lng: a.lng, presnost: a.presnost ?? null, popis: v('w-popis'), hlaseno: v('w-hl'), foto: a.foto ? `${obec.id}/${user.id}/${id}.jpg` : null }; S.add = null; S.sel = { k: 'w', id }; rozepsano = false; await zaradit({ druh: 'novy', data: d, foto: a.foto || null }); },
+  async fk(b) { const w = voda.find(w => w.id === S.sel.id); rozepsano = false; await zaradit({ druh: 'kontrola', id: w.id, zmeneno: w.zmeneno, data: { stav: b.value, parametry: v('k-par'), popis: v('k-popis'), urceny: !!v('k-urc'), kontrola: new Date().toISOString() } }); render(); },
   async fo() { const n = !!S.add, id = n ? crypto.randomUUID() : S.sel.id, z = { nazev: v('o-nazev') }, c = { objekt_id: id, obec_id: obec.id }; ZAKL.forEach(([k]) => z[k] = v('o-' + k)); CITL.forEach(([k]) => c[k] = v('c-' + k));
-    await q(n ? sb.from('objekty').insert({ ...z, id, obec_id: obec.id, lat: S.add.lat, lng: S.add.lng }) : sb.from('objekty').update({ ...z, zmeneno: new Date().toISOString() }).eq('id', id)); await q(sb.from('objekty_citlive').upsert(c)); S.add = null; S.edit = false; S.sel = { k: 'o', id }; await obnov(); render(); toast('Karta uložena'); },
-  async fp() { const o = S.sel.id, n = v('p-nazev'), r = await zmensi($('p-soubor').files[0], 2400, .85), c = `${obec.id}/${o}/${crypto.randomUUID()}.jpg`; await q(sb.storage.from('plany').upload(c, r.b, { contentType: 'image/jpeg' })); await q(sb.from('plany').insert({ objekt_id: o, obec_id: obec.id, nazev: n, cesta: c, sirka: r.w, vyska: r.h })); await obnov(); render(); toast('Plán nahrán, doplňte značky'); }
+    await q(n ? sb.from('objekty').insert({ ...z, id, obec_id: obec.id, lat: S.add.lat, lng: S.add.lng }) : sb.from('objekty').update({ ...z, zmeneno: new Date().toISOString() }).eq('id', id)); await q(sb.from('objekty_citlive').upsert(c)); S.add = null; S.edit = false; rozepsano = false; S.sel = { k: 'o', id }; await obnov(); render(); toast('Karta uložena'); },
+  async fp() { const o = S.sel.id, n = v('p-nazev'), r = await zmensi($('p-soubor').files[0], 2400, .85), c = `${obec.id}/${o}/${crypto.randomUUID()}.jpg`; await q(sb.storage.from('plany').upload(c, r.b, { contentType: 'image/jpeg' })); await q(sb.from('plany').insert({ objekt_id: o, obec_id: obec.id, nazev: n, cesta: c, sirka: r.w, vyska: r.h })); rozepsano = false; await obnov(); render(); toast('Plán nahrán, doplňte značky'); }
 };
 $('panel').onsubmit = async e => { e.preventDefault(); const f = F[e.target.id], b = e.submitter; if (!f || b?.disabled) return; if (b) b.disabled = true;
   try { await f(b); } catch (x) { toast(jeSit(x) ? 'Bez signálu to teď nejde' : /expired|invalid/i.test(x.message) && e.target.id === 'fkod' ? 'Kód nesouhlasí nebo vypršel' : x.message || 'Něco se nepovedlo'); } finally { if (b) b.disabled = false; } };
 
 /* ---------- start ---------- */
-new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+let rt; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => map.invalidateSize({ animate: false }), 120); }).observe($('map'));
+// iPhone: stránka se nesmí přiblížit místo mapy a po zavření klávesnice se musí vrátit nahoru
+for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => e.preventDefault());
+document.addEventListener('focusout', () => setTimeout(() => { if (!/INPUT|SELECT/.test(document.activeElement?.tagName)) scrollTo(0, 0); }, 60));
+$('panel').addEventListener('focusin', e => { if (/INPUT/.test(e.target.tagName) && !/file|checkbox|radio/.test(e.target.type) && innerWidth < 760 && S.sheet !== 'full' && !(S.add && S.add.lat == null)) { S.sheet = 'full'; $('sheet').dataset.s = 'full'; } });
 addEventListener('online', () => obnov()); addEventListener('offline', () => { online = false; hlava(); });
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && obnov());
 setInterval(() => document.visibilityState === 'visible' && navigator.onLine && obnov(), 60000);

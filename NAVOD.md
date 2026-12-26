@@ -7,6 +7,8 @@ Potřebujete tři účty: **GitHub** (kód a web), **Supabase** (databáze) a **
 1. Založte projekt a zvolte region v EU (např. Frankfurt).
 2. V **SQL Editor** spusťte celý soubor `supabase/01_schema.sql`.
 3. V souboru `supabase/02_zubri.sql` přepište e-mail na svůj a spusťte ho také. Budete první velitel.
+   Do veřejného repozitáře pak svůj e-mail nenahrávejte.
+4. Přihlaste se poprvé do aplikace a potom spusťte `supabase/03_sprava.sql`. Stane se z vás správce aplikace.
 
 ## 2. E-maily s kódem
 1. V Supabase otevřete **Authentication > Emails > SMTP Settings** a vyplňte údaje od své e-mailové služby.
@@ -27,7 +29,7 @@ Klíče `secret` a `service_role` nikam nevkládejte ani neposílejte. Obcházej
 
 ## 5. První přihlášení
 1. Otevřete adresu, přihlaste se e-mailem z kroku 1 a ověřte, že v účtu vidíte „Velitel“.
-2. V účtu přidejte další lidi. Oprávnění dostanou při prvním přihlášení.
+2. V záložce **Správa** přidejte další lidi. Oprávnění dostanou při prvním přihlášení.
 3. Na telefonu dejte v nabídce prohlížeče **Přidat na plochu** a v účtu **Stáhnout do telefonu**.
 
 ## Role
@@ -35,7 +37,7 @@ Klíče `secret` a `service_role` nikam nevkládejte ani neposílejte. Obcházej
 |---|---|---|---|---|
 | Veřejnost bez přihlášení | čte | ne | ne | ne |
 | Občan | čte, přidává k ověření | ne | ne | ne |
-| Úředník obce | čte, přidává | čte | ne | ne |
+| Starosta, úředník obce | čte, přidává | čte | ne | ne |
 | Hasič, jen čte | čte, přidává | čte | čte | ne |
 | Hasič, může schvalovat | schvaluje | čte | čte | ne |
 | Velitel | schvaluje | upravuje | upravuje | spravuje |
@@ -48,7 +50,10 @@ Klíče `secret` a `service_role` nikam nevkládejte ani neposílejte. Obcházej
 - Zkouška bez signálu na každém telefonu a tabletu, který se má používat.
 
 ## Další obec
-Do `obce.csv` přidejte řádek `slug,západ,jih,východ,sever`, v databázi vložte obec a pozvánku podle `02_zubri.sql`. Otevírá se adresou s `#slug`.
+Správce aplikace: **Správa > Přidat obec**. Mapu do telefonu a trasy vytvoří další nasazení: každé pondělí samo, nebo hned v **Actions > Nasazení > Run workflow**. Do té doby se ukazuje online mapa a vzdálenost vzdušnou čarou.
+
+## Trasy
+Počítají se v telefonu z uložené mapy, i bez signálu. Neznají uzavírky, jednosměrky ani nosnost mostů. Vzdálenost je orientační.
 
 ## Jak to funguje bez signálu
 - Voda se ukládá sama při každém připojení. Mapu, objekty a plány stáhne tlačítko v účtu.
@@ -60,4 +65,4 @@ Do `obce.csv` přidejte řádek `slug,západ,jih,východ,sever`, v databázi vlo
 Ve složce `test`: `npm install`, pak `node prava.mjs` ověří práva v databázi. `server.mjs` a `e2e.py` (Playwright) projdou celou aplikaci včetně výpadku signálu.
 
 ## Použité součásti
-Leaflet (BSD-2), PMTiles a protomaps-leaflet (BSD-3), supabase-js (MIT), písmo Barlow (OFL). Mapová data © přispěvatelé OpenStreetMap (ODbL).
+Leaflet (BSD-2), PMTiles a protomaps-leaflet (BSD-3), supabase-js (MIT), písmo Barlow (OFL). Vyhledávání obcí Nominatim. Mapová data © přispěvatelé OpenStreetMap (ODbL).
