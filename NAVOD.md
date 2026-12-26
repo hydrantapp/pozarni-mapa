@@ -9,7 +9,7 @@ Potřebujete tři účty: **GitHub** (kód a web), **Supabase** (databáze) a **
 3. V souboru `supabase/02_zubri.sql` přepište e-mail na svůj a spusťte ho také. Budete první velitel.
    Do veřejného repozitáře pak svůj e-mail nenahrávejte.
 4. Přihlaste se poprvé do aplikace a potom spusťte `supabase/03_sprava.sql`. Stane se z vás správce aplikace.
-5. Nakonec spusťte `supabase/04_obce.sql` (úprava a mazání obcí).
+5. Nakonec spusťte `supabase/04_obce.sql` (úprava a mazání obcí) a `supabase/05_vypomoc.sql` (výpomoc sousedů).
 
 ## 2. E-maily s kódem
 1. V Supabase otevřete **Authentication > Emails > SMTP Settings** a vyplňte údaje od své e-mailové služby.
@@ -52,6 +52,11 @@ Klíče `secret` a `service_role` nikam nevkládejte ani neposílejte. Obcházej
 
 ## Další obec
 Správce aplikace: **Správa > Přidat obec**. Klepnutím na obec v seznamu ji upravíte nebo smažete. Smazání je nevratné. Mapu do telefonu a trasy vytvoří další nasazení: každé pondělí samo, nebo hned v **Actions > Nasazení > Run workflow**. Do té doby se ukazuje online mapa a vzdálenost vzdušnou čarou.
+
+## Výpomoc sousedů
+- **Voda:** při zásahu se nabízejí i zdroje sousedních obcí v aplikaci, asi do 8 km od středu obce. Upravit je může jen jejich obec.
+- **Objekty:** velitel je ve **Správa > Výpomoc sousedů** zpřístupní hasičům jiné obce, nejdéle na 7 dní. Ukončené sdílení zůstává v databázi jako záznam (tabulka `sdileni`).
+- Stažená kopie v telefonu bez signálu zmizí nejpozději na konci doby. Technicky zdatný člověk si ale může obsah uložit jinak, sdílejte proto jen to, co je potřeba.
 
 ## Trasy
 Počítají se v telefonu z uložené mapy, i bez signálu. Neznají uzavírky, jednosměrky ani nosnost mostů. Vzdálenost je orientační.

@@ -70,4 +70,17 @@ ok('smazání obce',!err(await as('velitel',sm,[NO,'Nova Ves']))&&(await db.quer
 ok('ostatní obce zůstaly',(await db.query('select 1 from objekty where obec_id=$1',[O])).rows.length==1);
 ok('úklid vidí jen osiřelé soubory',(await as('velitel','select * from osirele_soubory()')).length==1&&await vid()==1&&(await as('schval',`delete from storage.objects where name like '${NO}%' returning id`)).length==0);
 ok('osiřelý soubor jde smazat',(await as('velitel',`delete from storage.objects where name like '${NO}%' returning id`)).length==1);
+await db.exec(fs.readFileSync('../supabase/05_vypomoc.sql','utf8'));
+const o2=(await as('velitel',`insert into objekty(obec_id,nazev,lat,lng) values($1,'Úřad',49.46,18.09) returning id`,[O]))[0].id;await as('velitel',`insert into objekty_citlive(objekt_id,obec_id,klice) values($1,$2,'k2')`,[o2,O]);
+await db.exec(`insert into storage.objects(bucket_id,name) values('plany','${O}/${o}/p.jpg'),('plany','${O}/${o2}/p.jpg')`);
+await db.query(`update clenove set role='hasic' where user_id=$1`,[U.cizi]);await db.query(`insert into clenove values($1,$2,'starosta')`,[J,U.podvod]);
+const sd='select sdilej($1,$2,$3,$4)',po=async()=>[await n('cizi','objekty'),await n('cizi','objekty_citlive'),(await pl('cizi')).length].join();
+ok('bez sdílení soused nic nevidí',await po()=='0,0,0');ok('hasič ani soused nesdílí',err(await as('cizi',sd,[O,J,null,6]))&&err(await as('hasic',sd,[O,J,null,6])));
+ok('nejdéle 7 dní',err(await as('velitel',sd,[O,J,null,200])));ok('velitel sdílí jeden objekt',!err(await as('velitel',sd,[O,J,o,6])));
+ok('soused vidí jen ten jeden, i s plánem',await po()=='1,1,1');ok('starosta souseda nevidí nic',await n('podvod','objekty_citlive')==0&&(await as('podvod','select id from sdileni')).length===0);
+ok('soused nic nezmění',(await as('cizi',`update objekty set nazev='x' returning id`)).length==0&&(await as('cizi',`update plany set nazev='x' returning id`)).length==0);
+ok('soused neprodlouží ani neukončí',err(await as('cizi',`update sdileni set do_kdy=now()+interval '9 days'`))&&err(await as('cizi','select ukonci_sdileni(id) from sdileni')));
+ok('občan sdílení nevidí',await n(null,'sdileni')==-1);
+await db.exec(`update sdileni set do_kdy=now()-interval '1 second'`);ok('po vypršení nevidí nic',await po()=='0,0,0');
+await as('velitel',sd,[O,J,null,6]);ok('sdílení všech',(await po()).startsWith('2,2,'));await as('velitel','select ukonci_sdileni(id) from sdileni where do_kdy>now()');ok('po ukončení nevidí nic',await po()=='0,0,0');
 console.log(bad?'SELHALO '+bad:'VSE OK');process.exit(bad?1:0);
