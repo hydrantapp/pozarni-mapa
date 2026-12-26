@@ -59,4 +59,15 @@ ok('správce obec založí',!err(await as('velitel',zal,['novy@x.cz'])));const N
 ok('velitel nové obce je pozvaný',(await as('velitel','select * from seznam_clenu($1)',[NO]))[0]?.role=='velitel');
 await as('velitel','select nastav_clena($1,$2,$3,$4)',[O,'obcan@x.cz','starosta','Jan Novák']);ok('starosta vidí jen základ',await n('obcan','objekty')==1&&await n('obcan','objekty_citlive')==0&&await n('obcan','plany')==0);
 ok('jméno se uloží',(await as('velitel','select * from seznam_clenu($1)',[O])).some(x=>x.jmeno=='Jan Novák'));ok('správce není vidět ostatním',err(await as('schval','select * from spravci')));
+await db.exec(fs.readFileSync('../supabase/04_obce.sql','utf8'));
+await db.exec(`insert into storage.objects(bucket_id,name) values('plany','${NO}/o/tajny.jpg')`);await db.query(`insert into voda(obec_id,nazev,lat,lng) values($1,'x',49.5,18.1)`,[NO]);
+const sm='select smaz_obec($1,$2)',vid=async()=>(await as('velitel',`select name from storage.objects where bucket_id='plany' and name like '${NO}%'`)).length;
+ok('velitel bez správce neupraví ani nesmaže',err(await as('schval','select uprav_obec($1,$2)',[O,'X']))&&err(await as('schval',sm,[O,'Zubří']))&&err(await as('schval','select * from osirele_soubory()')));
+ok('občan ani veřejnost taky ne',err(await as('cizi',sm,[NO,'Nová']))&&err(await as(null,sm,[NO,'Nová'])));
+ok('správce přejmenuje',!err(await as('velitel','select uprav_obec($1,$2)',[NO,'Nova Ves']))&&(await db.query('select nazev,lat from obce where id=$1',[NO])).rows[0].lat==49.5);
+ok('špatně opsaný název nesmaže',err(await as('velitel',sm,[NO,'Nova'])));ok('správce nečte plány cizí živé obce',await vid()==0);
+ok('smazání obce',!err(await as('velitel',sm,[NO,'Nova Ves']))&&(await db.query('select 1 from voda where obec_id=$1',[NO])).rows.length==0);
+ok('ostatní obce zůstaly',(await db.query('select 1 from objekty where obec_id=$1',[O])).rows.length==1);
+ok('úklid vidí jen osiřelé soubory',(await as('velitel','select * from osirele_soubory()')).length==1&&await vid()==1&&(await as('schval',`delete from storage.objects where name like '${NO}%' returning id`)).length==0);
+ok('osiřelý soubor jde smazat',(await as('velitel',`delete from storage.objects where name like '${NO}%' returning id`)).length==1);
 console.log(bad?'SELHALO '+bad:'VSE OK');process.exit(bad?1:0);

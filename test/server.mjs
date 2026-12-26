@@ -2,7 +2,7 @@
 import {PGlite} from '@electric-sql/pglite';import fs from 'fs';import http from 'http';import path from 'path';import crypto from 'crypto';
 const db=new PGlite(),src=fs.readFileSync('prava.mjs','utf8');await db.exec(src.match(/await db\.exec\(`(create role anon[\s\S]*?)`\);/)[1]);
 await db.exec(fs.readFileSync('../supabase/01_schema.sql','utf8'));await db.exec(fs.readFileSync('../supabase/02_zubri.sql','utf8').replace('VAS-EMAIL@example.cz','velitel@x.cz'));
-await db.exec(`insert into auth.users(id,email,email_confirmed_at) values('00000000-0000-0000-0000-0000000000aa','velitel@x.cz',now());insert into clenove select id,'00000000-0000-0000-0000-0000000000aa','velitel' from obce`);await db.exec(fs.readFileSync('../supabase/03_sprava.sql','utf8'));
+await db.exec(`insert into auth.users(id,email,email_confirmed_at) values('00000000-0000-0000-0000-0000000000aa','velitel@x.cz',now());insert into clenove select id,'00000000-0000-0000-0000-0000000000aa','velitel' from obce`);await db.exec(fs.readFileSync('../supabase/03_sprava.sql','utf8'));await db.exec(fs.readFileSync('../supabase/04_obce.sql','utf8'));
 await db.exec(`insert into voda(obec_id,nazev,lat,lng,stav,parametry,kontrola) select id,'Hlavní u obchodu',49.464289,18.092401,'schvaleno','nadzemní, DN 100',now() from obce`);
 const files=new Map(),b64=o=>Buffer.from(JSON.stringify(o)).toString('base64url');let lock=Promise.resolve();
 const run=(uid,q,p=[])=>lock=lock.catch(()=>0).then(async()=>{await db.exec(`select set_config('t.uid','${uid||''}',false);set role ${uid?'authenticated':'anon'}`);try{return(await db.query(q,p)).rows}finally{await db.exec('reset role')}});
@@ -19,6 +19,7 @@ http.createServer(async(q,r)=>{const u=new URL(q.url,'http://x'),p=u.pathname,ch
  if(p.startsWith('/storage')){const s=decodeURIComponent(p.replace('/storage/v1/object/',''));
   if(s.startsWith('sign/')){const[,b,...n]=s.split('/');if(body.paths){const ok=(await run(uid,'select name from storage.objects where bucket_id=$1',[b])).map(x=>x.name);return out(200,body.paths.map(x=>ok.includes(x)?{path:x,signedURL:`/object/obr/${b}/${x}?token=1`,error:null}:{path:x,error:'x',signedURL:null}))}
    const ok=await run(uid,'select 1 from storage.objects where bucket_id=$1 and name=$2',[b,n.join('/')]);return ok.length&&q.method=='POST'?out(200,{signedURL:`/object/obr/${s.slice(5)}?token=1`}):out(400,{message:'not found',statusCode:'404',error:'x'})}
+  if(q.method=='DELETE'){const x=await run(uid,'delete from storage.objects where bucket_id=$1 and name=any($2) returning name',[s,body.prefixes]);return out(200,x)}
   if(q.method=='GET'){const k=s.replace(/^(obr|authenticated)\//,'');const f=files.get(k);if(!f)return out(404,{message:'nic'});if(!s.startsWith('obr/')){const[b,...n]=k.split('/');if(!(await run(uid,'select 1 from storage.objects where bucket_id=$1 and name=$2',[b,n.join('/')])).length)return out(400,{message:'zakázáno'})}r.writeHead(200,{'content-type':'image/jpeg'});return r.end(f)}
   if(q.method=='POST'){const[b,...n]=s.split('/');await run(uid,'insert into storage.objects(bucket_id,name) values($1,$2)',[b,n.join('/')]);const i=raw.indexOf(Buffer.from([0xff,0xd8]));files.set(s,raw.subarray(i));return out(200,{Id:'1',Key:s,path:s})}return out(200,[])}
  const n=p.replace('/rest/v1/','');

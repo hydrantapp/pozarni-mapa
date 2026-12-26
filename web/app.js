@@ -16,7 +16,7 @@ const SL = 'id,obec_id,typ,nazev,lat,lng,presnost,parametry,popis,hlaseno,stav,u
 const sb = URL_DB && KLIC ? supabase.createClient(URL_DB, KLIC) : null;
 
 let obec = null, voda = [], objekty = null, role = null, user = null, cas = 0, online = false, cekaji = [], trezor = null, clenove = null, spravce = false, obce = [], zdroj = null, rozepsano = false;
-const S = { tab: 'w', sheet: 'half', inc: null, sel: null, add: null, edit: false, filter: 'all', ucet: false, plan: null, clen: null, hledani: null };
+const S = { tab: 'w', sheet: 'half', inc: null, sel: null, add: null, edit: false, filter: 'all', ucet: false, plan: null, clen: null, hledani: null, obecU: null };
 const slug = () => /^#[a-z0-9-]{2,40}$/.test(location.hash) ? location.hash.slice(1) : OBEC;
 const muze = (...r) => r.includes(role), schvaluje = () => muze('velitel', 'schvalovatel'), citlive = () => muze('velitel', 'schvalovatel', 'hasic');
 const den = t => t ? new Date(t).toLocaleDateString('cs-CZ') : 'nikdy';
@@ -134,7 +134,10 @@ async function obnov(tise = true) {
   try {
     const s = slug(), { data: { session } } = await sb.auth.getSession(); user = session?.user || user;
     if (session) await odesli();
-    obce = await q(sb.from('obce').select('id,slug,nazev,lat,lng,zoom').order('nazev')); const o = obce.find(o => o.slug === s); if (!o) throw chyba('Obec v databázi není');
+    obce = await q(sb.from('obce').select('id,slug,nazev,lat,lng,zoom').order('nazev')); const o = obce.find(o => o.slug === s);
+    if (!o) { // obec byla smazaná: nesmí po ní v telefonu zůstat data ani plány
+      for (const k of ['obec:', 'trezor:', 'mapa:']) await U.smaz(k + s).catch(() => 0);
+      obec = null; voda = []; objekty = trezor = role = null; cas = 0; S.sel = S.inc = S.plan = null; throw chyba('Tahle obec v aplikaci není'); }
     const novaVoda = await vse(() => sb.from('voda').select(SL).eq('obec_id', o.id).order('nazev').order('id'));
     if (session) {
       const cl = await q(sb.rpc('moje_clenstvi')); spravce = await q(sb.rpc('jsem_spravce')).catch(() => false);
@@ -238,10 +241,14 @@ const V = {
     if (!online) return '<h2>Správa</h2><p>Správa lidí a obcí potřebuje připojení.</p>';
     if (S.clen) { const c = S.clen, ja = c.email === user.email && !spravce;
       return `<div><button data-act="szpet">Zpět na seznam</button></div><h2>${c.email ? 'Upravit člověka' : 'Přidat člověka'}</h2><form id="fclen">${pole('m-jmeno', 'Jméno', c.jmeno, 'autocomplete="off"').replace('"100"', '"80"')}${pole('m-mail', 'E-mail, kterým se přihlašuje', c.email, 'type="email" required autocomplete="off"' + (c.email ? ' readonly' : ''))}<fieldset><legend>Oprávnění</legend>${Object.keys(ROLE).map(k => `<label class="volba" for="r-${k}"><input id="r-${k}" type="radio" name="role" value="${k}" ${(c.role || 'hasic') === k ? 'checked' : ''} ${ja ? 'disabled' : ''}><span><b>${ROLE[k]}</b><span class="soft">${ROLEP[k]}</span></span></label>`).join('')}</fieldset><div class="row"><button class="go">Uložit</button>${c.email && !ja ? `<button type="button" data-odeber="${esc(c.email)}">Odebrat přístup</button>` : ''}</div>${c.email ? '' : '<p class="soft">Oprávnění dostane, jakmile se poprvé přihlásí tímto e-mailem. Pozvánka se sama neposílá, dejte mu adresu aplikace.</p>'}</form>`; }
+    const u = S.obecU;
+    if (u) { const tady = u.slug === slug(), sh = u.souhrn;
+      return `<div><button data-act="szpet">Zpět na seznam</button></div><h2>${esc(u.nazev)}</h2>${tady ? '' : `<div><button data-prejdi="${u.slug}">${ic('house')}Otevřít tuto obec</button></div>`}<form id="fupob"><h3>Upravit</h3>${pole('e-nazev', 'Název', u.nazev, 'required').replace('"100"', '"60"')}${tady ? '<label class="volba" for="e-stred"><input id="e-stred" type="checkbox"><span><b>Uložit výchozí pohled</b><span class="soft">mapa se bude otevírat tak, jak ji máte teď nastavenou</span></span></label>' : '<p class="soft">Výchozí pohled na mapu nastavíte po otevření obce.</p>'}<p class="soft">Adresa #${u.slug} se nemění, aby fungovaly odkazy.</p><div><button class="go">Uložit</button></div></form>`
+        + (u.slug === OBEC ? '<p class="warn">Tuhle obec smazat nejde, aplikace ji má nastavenou jako výchozí v config.js.</p>' : `<form id="fsmob"><h3>Smazat obec</h3><p class="warn">${sh ? `Nevratně zmizí: vodní zdroje ${sh.voda}, objekty ${sh.objekty}, plány ${sh.plany}, lidé s přístupem ${sh.lide}, včetně fotek.` : 'Nevratně zmizí všechny hydranty, objekty, plány, fotky i přístupy lidí.'}</p>${pole('d-nazev', `Pro potvrzení opište název: ${esc(u.nazev)}`, '', 'required autocomplete="off"')}<div><button>Smazat obec</button></div></form>`); }
     const h = S.hledani;
     if (h) return `<div><button data-act="szpet">Zpět na seznam</button></div><h2>Přidat obec</h2>${h.misto ? `<p>${esc(h.misto.display_name)}</p><form id="fobec">${pole('b-nazev', 'Název', h.nazev, 'required').replace('"100"', '"60"')}${pole('b-slug', 'Zkratka do adresy', h.slug, 'required pattern="[a-z0-9\\-]{2,40}"')}${pole('b-velitel', 'E-mail velitele, nepovinné', '', 'type="email"')}<p class="soft">Bez e-mailu budete velitelem vy.</p><div><button class="go">Založit obec</button></div></form>` : `<form id="fhledej">${pole('b-hledej', 'Název obce', h.nazev, 'required')}<div><button class="go">Najít</button></div></form>${h.vysledky ? h.vysledky.length ? `<ul class="list">${h.vysledky.map((v, i) => `<li><button data-misto="${i}"><span class="dot ob">${ic('house')}</span><span><b>${esc(v.display_name.split(',')[0])}</b><span class="soft">${esc(v.display_name.split(',').slice(1).join(','))}</span></span><span></span></button></li>`).join('')}</ul><p class="soft">Hledání: OpenStreetMap Nominatim</p>` : '<p>Nic jsem nenašel, zkuste přidat okres.</p>' : ''}`}`;
     return `<h2>Lidé, ${esc(obec?.nazev)}</h2><div><button class="go" data-act="novyclen">${ic('plus')}Přidat člověka</button></div>${clenove ? clenove.length ? `<ul class="list">${clenove.map((c, i) => `<li><button data-clen="${i}"><span class="dot ob">${ic('lide')}</span><span><b>${esc(c.jmeno || c.email)}</b><span class="soft">${c.jmeno ? esc(c.email) : ''}${c.ceka ? (c.jmeno ? '<br>' : '') + 'ještě se nepřihlásil' : ''}</span></span><span><span class="chip">${ROLE[c.role].split(',')[0]}</span></span></button></li>`).join('')}</ul>` : '<p>Zatím nikdo.</p>' : '<p>Načítám…</p>'}`
-      + (spravce ? `<h2>Obce</h2><ul class="list">${obce.map(o => `<li><button data-obec="${o.slug}"><span class="dot ob">${ic('house')}</span><span><b>${esc(o.nazev)}</b><span class="soft">#${o.slug}</span></span><span>${o.slug === slug() ? '<span class="chip">zobrazená</span>' : 'Otevřít'}</span></button></li>`).join('')}</ul><div><button data-act="novaobec">${ic('plus')}Přidat obec</button></div>` : '');
+      + (spravce ? `<h2>Obce</h2><ul class="list">${obce.map(o => `<li><button data-obec="${o.slug}"><span class="dot ob">${ic('house')}</span><span><b>${esc(o.nazev)}</b><span class="soft">#${o.slug}</span></span><span>${o.slug === slug() ? '<span class="chip">zobrazená</span>' : 'Upravit'}</span></button></li>`).join('')}</ul><div><button data-act="novaobec">${ic('plus')}Přidat obec</button></div>` : '');
   }
 };
 function hlava() {
@@ -260,7 +267,7 @@ function render() {
   const html = !sb ? '<h2>Chybí nastavení</h2><p>Vyplňte soubor config.js podle návodu.</p>' : S.ucet ? V.ucet() : V[S.tab]();
   if (html !== posledni) { $('panel').innerHTML = posledni = html; rozepsano = false; } // stejný obsah se nepřepisuje, aby neutíkal pod prstem
   $('cross').toggleAttribute('hidden', !u); $('sheet').dataset.s = u ? 'auto' : S.sheet;
-  const k = [S.tab, S.sel?.id, S.add ? S.add.lat == null ? 1 : 2 : 0, S.edit, S.ucet, !!S.mail, S.clen?.email, !!S.hledani].join(); if (k !== posl) { posl = k; $('body').scrollTop = 0; }
+  const k = [S.tab, S.sel?.id, S.add ? S.add.lat == null ? 1 : 2 : 0, S.edit, S.ucet, !!S.mail, S.clen?.email, !!S.hledani, S.obecU?.id].join(); if (k !== posl) { posl = k; $('body').scrollTop = 0; }
   kresli(); duplicita(); fotka(); plan();
 }
 function duplicita() { const e = $('dup'); if (!e || S.add?.lat == null) return; const n = blizko(S.add)[0]; e.hidden = !(n && n.d <= 40); if (n) e.textContent = `Jen ${n.d} m odtud už je „${n.w.nazev}“. Není to tentýž?`; }
@@ -316,7 +323,7 @@ map.on('click', e => { if (S.add || S.ucet || S.tab !== 'z') return; S.inc = { l
   g.onpointerup = g.onpointercancel = pust;
   g.onclick = () => { if (tah) { tah = false; return; } if (sh.dataset.s === 'auto') return; S.sheet = S.sheet === 'half' ? 'full' : 'half'; sh.dataset.s = S.sheet; };
 }
-document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.tab = b.dataset.tab; S.sel = S.add = S.clen = S.hledani = null; if (S.tab === 's') { S.sheet = 'full'; if (online) nactiCleny(); } S.edit = S.ucet = false; if (S.sheet === 'min') S.sheet = 'half'; render(); ukaz(); };
+document.querySelector('nav').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.tab = b.dataset.tab; S.sel = S.add = S.clen = S.hledani = S.obecU = null; if (S.tab === 's') { S.sheet = 'full'; if (online) nactiCleny(); } S.edit = S.ucet = false; if (S.sheet === 'min') S.sheet = 'half'; render(); ukaz(); };
 const ucet = () => { S.ucet = true; S.sel = S.add = null; S.edit = false; S.sheet = 'full'; render(); };
 $('ucet').onclick = ucet;
 const nactiCleny = () => akce(async () => { clenove = await q(sb.rpc('seznam_clenu', { p_obec: obec.id })); if (S.tab === 's') render(); });
@@ -331,7 +338,7 @@ const A = {
     akce(async () => { if (!(await q(sb.from('voda').delete().eq('id', w.id).select('id'))).length) throw chyba('Nepodařilo se smazat'); if (w.foto) await sb.storage.from('fotky').remove([w.foto]); S.sel = null; await obnov(); render(); }, 'Smazáno'); },
   smazo() { const o = objekty.find(o => o.id === S.sel.id); if (!confirm(`Smazat objekt „${o.nazev}“ i s plány? Nejde to vrátit.`)) return;
     akce(async () => { await q(sb.from('objekty').delete().eq('id', o.id)); if (o.plany?.length) await sb.storage.from('plany').remove(o.plany.map(p => p.cesta)); S.sel = null; await obnov(); render(); }, 'Smazáno'); },
-  novyclen() { S.clen = { email: '', role: 'hasic', jmeno: '' }; }, novaobec() { S.hledani = { nazev: '' }; }, szpet() { if (S.hledani?.misto) S.hledani.misto = null; else S.clen = S.hledani = null; },
+  novyclen() { S.clen = { email: '', role: 'hasic', jmeno: '' }; }, novaobec() { S.hledani = { nazev: '' }; }, szpet() { if (S.hledani?.misto) S.hledani.misto = null; else S.clen = S.hledani = S.obecU = null; },
   async odhlas() { if (cekaji.length && !confirm('V telefonu jsou neodeslané změny. Odešlou se až po dalším přihlášení tímto účtem. Odhlásit?')) return;
     await sb.auth.signOut({ scope: 'local' }); await U.smaz('trezor:' + slug()); const c = await U.cti('obec:' + slug()); if (c) await U.uloz('obec:' + slug(), { ...c, role: null }); trezor = objekty = role = user = clenove = null; spravce = false; S.ucet = false; S.tab = 'w'; S.sheet = 'half'; render(); },
   csv() { const c = s => { s = String(s ?? '').replace(/^[=+@\t\r-]/, "'$&"); return '"' + s.replace(/"/g, '""') + '"'; };
@@ -343,7 +350,9 @@ $('panel').onclick = async e => { const b = e.target.closest('button'); if (!b) 
   if (b.dataset.open) return vyber(b.dataset.open, b.dataset.id);
   if (b.dataset.odeber) { if (confirm(`Odebrat přístup: ${b.dataset.odeber}?`)) await akce(() => q(sb.rpc('nastav_clena', { p_obec: obec.id, p_email: b.dataset.odeber, p_role: null })), 'Přístup odebrán').then(() => S.clen = null); return nactiCleny(); }
   if (b.dataset.clen) { S.clen = clenove[+b.dataset.clen]; return render(); }
-  if (b.dataset.obec) { if (b.dataset.obec !== slug()) location.hash = b.dataset.obec; return; }
+  if (b.dataset.prejdi) { location.hash = b.dataset.prejdi; return; }
+  if (b.dataset.obec) { const o = S.obecU = { ...obce.find(o => o.slug === b.dataset.obec) }; render();
+    return akce(async () => { o.souhrn = (await q(sb.rpc('souhrn_obce', { p_obec: o.id })))[0]; if (S.obecU === o && !rozepsano) render(); }); }
   if (b.dataset.misto) { const h = S.hledani; h.misto = h.vysledky[+b.dataset.misto]; h.nazev = h.misto.display_name.split(',')[0]; h.slug = h.nazev.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40); if (obce.some(o => o.slug === h.slug)) h.slug += '-2'; return render(); }
   const f = A[b.dataset.act]; if (f) { await f(); render(); } };
 $('panel').addEventListener('input', () => rozepsano = true);
@@ -359,6 +368,16 @@ const F = {
   async fodem() { try { objekty = await U.odemkni($('o-heslo').value, trezor); } catch { throw chyba('Heslo nesouhlasí'); } render(); },
   async foff() { const h = citlive() ? $('f-heslo').value : null; rozepsano = false; if (h !== null && h !== $('f-heslo2').value) throw chyba('Hesla se neshodují'); toast('Stahuji…'); await stahni(h); render(); },
   async fclen() { const role = document.querySelector('#fclen [name=role]:checked').value; await q(sb.rpc('nastav_clena', { p_obec: obec.id, p_email: v('m-mail'), p_role: role, p_jmeno: v('m-jmeno') })); S.clen = null; rozepsano = false; toast('Uloženo'); await nactiCleny(); },
+  async fupob() { const u = S.obecU, st = $('e-stred')?.checked, c = map.getCenter(), n = v('e-nazev');
+    await q(sb.rpc('uprav_obec', { p_obec: u.id, p_nazev: n, p_lat: st ? c.lat : null, p_lng: st ? c.lng : null, p_zoom: st ? Math.round(map.getZoom()) : null })); S.obecU = null; rozepsano = false; obce = obce.map(o => o.id === u.id ? { ...o, nazev: n } : o); render(); await obnov(); render(); toast('Obec uložena'); },
+  async fsmob() { const u = S.obecU, n = v('d-nazev'); if (n !== u.nazev) throw chyba('Opsaný název nesouhlasí');
+    await q(sb.rpc('smaz_obec', { p_obec: u.id, p_potvrzeni: n })); let zbylo = false;
+    try { for (let i = 0; i < 50; i++) { const f = await q(sb.rpc('osirele_soubory')); if (!f.length) break; let k = 0;
+      for (const s of ['fotky', 'plany']) { const c = f.filter(x => x.slozka === s).map(x => x.cesta); for (let j = 0; j < c.length; j += 100) k += (await q(sb.storage.from(s).remove(c.slice(j, j + 100)))).length; }
+      if (!k) { zbylo = true; break; } } } catch { zbylo = true; }
+    for (const k of ['obec:', 'trezor:', 'mapa:']) await U.smaz(k + u.slug).catch(() => 0);
+    S.obecU = null; rozepsano = false; obce = obce.filter(o => o.id !== u.id); if (u.slug !== slug()) render(); toast(zbylo ? 'Obec smazána, některé soubory se ale nepodařilo odstranit. Zkontrolujte Storage v Supabase.' : 'Obec smazána');
+    if (u.slug === slug()) { location.hash = OBEC; return; } await obnov(); render(); },
   async fhledej() { const h = S.hledani; h.nazev = v('b-hledej'); const o = await fetch('https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q: h.nazev, countrycodes: 'cz', format: 'jsonv2', limit: 8, 'accept-language': 'cs', featureType: 'settlement' })); if (!o.ok) throw chyba('Hledání teď nefunguje, zkuste to za chvíli'); h.vysledky = await o.json(); rozepsano = false; render(); },
   async fobec() { const h = S.hledani, m = h.misto, [j, sv, z, vy] = m.boundingbox.map(Number), sl = v('b-slug'), o = .02, r = (a, b, st) => Math.abs(b - a) > .4 ? [st - .2, st + .2] : [a - o, b + o], [z2, v2] = r(z, vy, +m.lon), [j2, s2] = r(j, sv, +m.lat);
     await q(sb.rpc('zaloz_obec', { p_slug: sl, p_nazev: v('b-nazev'), p_lat: +m.lat, p_lng: +m.lon, p_zapad: z2, p_jih: j2, p_vychod: v2, p_sever: s2, p_velitel: v('b-velitel') })); S.hledani = null; rozepsano = false; toast('Obec založena. Mapu do telefonu vytvoří nejbližší nasazení na GitHubu.'); await obnov(); render(); },
