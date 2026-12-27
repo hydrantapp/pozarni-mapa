@@ -83,4 +83,16 @@ ok('soused neprodlouží ani neukončí',err(await as('cizi',`update sdileni set
 ok('občan sdílení nevidí',await n(null,'sdileni')==-1);
 await db.exec(`update sdileni set do_kdy=now()-interval '1 second'`);ok('po vypršení nevidí nic',await po()=='0,0,0');
 await as('velitel',sd,[O,J,null,6]);ok('sdílení všech',(await po()).startsWith('2,2,'));await as('velitel','select ukonci_sdileni(id) from sdileni where do_kdy>now()');ok('po ukončení nevidí nic',await po()=='0,0,0');
+await db.exec(fs.readFileSync('../supabase/06_strojnici.sql','utf8'));
+const st='select nastav_clena($1,$2,$3,$4,$5)';await as('velitel',st,[O,'hasic@x.cz','hasic','Petr',true]);await as('velitel',st,[O,'schval@x.cz','schvalovatel','Eva',false]);
+await as('velitel',st,[O,'novacek@x.cz','hasic','Nový',true]);ok('pozvaný strojník',(await as('velitel','select * from seznam_clenu($1)',[O])).some(x=>x.ceka&&x.strojnik));
+await as('velitel',st,[O,'obcan@x.cz','starosta','Jan',true]);ok('starosta nemůže být strojník',(await as('velitel','select * from seznam_clenu($1)',[O])).find(x=>x.email=='obcan@x.cz').strojnik===false);
+const ph=`insert into pohotovost(obec_id,user_id,den,stav) values($1,$2,current_date+$3::int,'ano')`;
+ok('strojník zapíše sebe',!err(await as('hasic',ph,[O,U.hasic,1])));ok('strojník nezapíše jiného',err(await as('schval',ph,[O,U.hasic,2])));ok('kdo není strojník se nezapíše',err(await as('schval',ph,[O,U.schval,1])));ok('velitel zapíše za strojníka',!err(await as('velitel',ph,[O,U.hasic,3])));
+ok('hasič kalendář vidí',await n('schval','pohotovost')==2&&(await as('schval','select * from strojnici($1)',[O]))[0].jmeno=='Petr');
+await db.query(`insert into sdileni(obec_id,komu_obec,do_kdy) values($1,$2,now()+interval '1 hour')`,[O,J]);
+for(const x of['obcan','urednik','cizi','podvod'])ok('kalendář nevidí: '+x,await n(x,'pohotovost')==0&&await n(x,'pohotovost_tyden')==0&&err(await as(x,'select * from strojnici($1)',[O])));
+ok('kalendář nevidí veřejnost',await n(null,'pohotovost')==-1&&err(await as(null,'select * from strojnici($1)',[O])));
+await db.query(`delete from clenove where obec_id=$1 and user_id=$2`,[O,U.velitel]);ok('ani správce bez role v jednotce',await n('velitel','pohotovost')==0&&err(await as('velitel','select * from strojnici($1)',[O])));
+await as('velitel',st,[O,'hasic@x.cz','urednik','Petr',null]);ok('po změně role strojník zmizí',(await db.query('select strojnik from clenove where user_id=$1 and obec_id=$2',[U.hasic,O])).rows[0].strojnik===false&&await n('hasic','pohotovost')==0);
 console.log(bad?'SELHALO '+bad:'VSE OK');process.exit(bad?1:0);

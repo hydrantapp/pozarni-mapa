@@ -115,3 +115,15 @@ input[readonly]{opacity:.7}
 #nd{position:fixed;border-radius:16px;box-shadow:0 0 0 9999px #000000a8;outline:4px solid var(--yel);transition:left .2s,top .2s,width .2s,height .2s}
 #nk{position:fixed;left:50%;width:min(420px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow-y:auto;background:var(--bg);border-radius:20px;padding:18px;display:grid;gap:10px;box-shadow:0 8px 30px #0008}
 #nk h2{font-size:22px}#np{font-size:14px;color:var(--soft)}
+#toast{top:84px}
+@media(max-width:759px){#toast{right:66px}#toast span{line-height:1.35}}
+nav{gap:3px}
+.hned{display:flex;gap:16px;align-items:center;border-radius:20px;padding:14px 18px;color:#fff;background:#1a7a3a}.hned big{font-size:52px;line-height:1;font-weight:700}.hned b,.hned span{display:block;line-height:1.35}.hned.malo{background:var(--wait);color:#1b1715}.hned.nic{background:#b3191b}
+.mes{display:flex;align-items:center;justify-content:space-between}.mes h3::first-letter{text-transform:uppercase}.mes button{font-size:24px;width:48px;padding:0}.mes button:disabled{opacity:.3}
+.kal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}.kal>span{font-size:14px;color:var(--soft)}
+.kal button{display:grid;grid-template-rows:18px 22px 16px;gap:0;min-height:62px;padding:3px 0;border-radius:10px;line-height:1;justify-items:center}.kal button span{font-size:14px;font-weight:400}.kal b{font-size:18px}.kal i{font-style:normal;font-size:13px}
+.kal .ok{background:#1a7a3a;color:#fff}.kal .malo{background:#f5a93b;color:#1b1715}.kal .nic{background:light-dark(#f6cfcc,#6b1f20);color:light-dark(#7d0f11,#ffdcd9)}.kal .min{opacity:.35}
+.kal [aria-current]{outline:2px solid var(--ink);outline-offset:-2px}.kal [aria-pressed=true]{outline:4px solid var(--yel);outline-offset:0}
+#denbox{background:var(--card);border-radius:16px;padding:14px 16px;display:grid;gap:12px}#denbox h3::first-letter{text-transform:uppercase}.sden{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.tri{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.tri button{background:var(--bg);padding-inline:4px}.tri [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.casy{display:grid;grid-template-columns:1fr 1fr;gap:10px}.tden{display:grid;gap:8px}

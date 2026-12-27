@@ -57,7 +57,7 @@ with sync_playwright() as p:
     down=False;c2.set_offline(False);cek(v,"document.getElementById('stav').textContent.startsWith('Aktualiz')")
     o.reload();o.wait_for_selector('.chip.bad');ok('po připojení se změna dostala k ostatním',True)
     c3,h=ctx();login(h,'hasic@x.cz');h.wait_for_selector('[data-tab=o]:visible');h.click('[data-tab=o]');h.click('[data-open=o]');ok('hasič čte, ale neupravuje','TAJNE-123' in h.inner_text('#panel') and h.locator('[data-act=uprav]').count()==0);h.click('[data-act=incobj]');h.wait_for_timeout(400);h.screenshot(path='3.png')
-    h.reload();cek(h,"document.getElementById('stav').textContent.startsWith('Aktualiz')");ok('po znovuotevření zůstane přihlášený',h.inner_text('#ucet')=='Účet' and h.locator('nav button:visible').count()==3)
+    h.reload();cek(h,"document.getElementById('stav').textContent.startsWith('Aktualiz')");ok('po znovuotevření zůstane přihlášený',h.inner_text('#ucet')=='Účet' and h.locator('nav button:visible').count()==4)
     ok('políčka mají aspoň 16 bodů',float(h.evaluate("(()=>{document.querySelector('[data-tab=w]').click();return parseFloat(getComputedStyle(document.querySelector('#filter')).fontSize)})()"))>=16)
     g=h.locator('#grab').bounding_box();h.mouse.move(195,g['y']+10);h.mouse.down();h.mouse.move(195,g['y']-120,steps=5);h1=h.evaluate("document.getElementById('sheet').offsetHeight");h.mouse.move(195,60,steps=5);h.mouse.up();ok('panel jde za prstem',h1>400 and h.get_attribute('#sheet','data-s')=='full')
     h.evaluate("window.x=document.querySelector('#panel').firstChild");h.evaluate("dispatchEvent(new Event('online'))");h.wait_for_timeout(900);ok('obnova dat nepřepisuje panel',h.evaluate("window.x.isConnected"))
@@ -71,6 +71,21 @@ with sync_playwright() as p:
     v.click('[data-tab=o]');v.click('[data-open=o]');v.click('[data-act=incobj]');v.wait_for_selector('text=po cestě');ok('voda přes hranice obce','Za hranicí (Sousedov)' in v.inner_text('#panel'));v.screenshot(path='8.png')
     v.click('.list [data-open] >> text=Za hranicí') if v.locator('.list >> text=Za hranicí').count() else v.evaluate("document.querySelector('.pin[title^=\"Za hranicí\"]').click()")
     v.wait_for_selector('text=Spravuje');ok('cizí hydrant jen ke čtení',v.locator('#fk').count()==0)
+    import datetime as dt
+    z=(dt.date.today()+dt.timedelta(1)).isoformat()
+    def den(g,d):
+        if not g.locator(f'[data-den="{d}"]').count(): g.click('[data-k="+"]')
+        g.click(f'[data-den="{d}"]');g.wait_for_selector('#denbox')
+    v.set_viewport_size({'width':390,'height':780});v.click('[data-tab=k]');ok('bez strojníků poradí','není žádný strojník' in v.inner_text('#panel'));v.click('[data-tab=s]');v.click('text=Petr Hasič');v.check('#m-stroj');v.click('#fclen .go');v.wait_for_selector('#panel >> text=strojník')
+    h.reload();cek(h,"document.getElementById('stav').textContent.startsWith('Aktualiz')");h.click('[data-tab=k]');h.click('[data-k=tyden]')
+    for i in range(7): h.select_option(f'#t{i}','cast' if i<5 else 'ano')
+    h.screenshot(path='k1.png');h.click('#ftyden .go');h.wait_for_selector('.mes');ok('pravidelný týden','může' in (den(h,z) or h.inner_text('#denbox')))
+    h.click('#denbox [data-stav=ne]');h.wait_for_selector('#denbox [data-stav=ne][aria-pressed=true]');ok('výjimka na den','✕' in h.inner_text(f'[data-den="{z}"]'))
+    h.click('#denbox [data-stav=cast]');h.fill('#c-od','07:00');h.fill('#c-do','15:30');h.click('#fcast .go');h.wait_for_selector('text=může 07:00–15:30');ok('část dne',True);h.screenshot(path='k2.png')
+    h.click('[data-k=vice]');h.fill('#v-od',z);h.fill('#v-do',(dt.date.today()+dt.timedelta(10)).isoformat());h.click('#fvice .go');h.wait_for_selector('.mes');ok('dovolená na víc dní','V příštích 7 dnech nikdo' in h.inner_text('#panel'));h.screenshot(path='k3.png')
+    v.reload();cek(v,"document.getElementById('stav').textContent.startsWith('Aktualiz')");v.click('[data-tab=k]');ok('velitel vidí, že chybí','V příštích 7 dnech nikdo' in v.inner_text('#panel'));den(v,z);v.click('#denbox [data-stav=ano]');v.wait_for_selector('#denbox [data-stav=ano][aria-pressed=true]');v.select_option('#k-min','1');v.wait_for_selector(f'[data-den="{z}"].ok');ok('velitel zapíše za něj a zezelená',True);v.wait_for_timeout(300);v.evaluate("document.getElementById('body').scrollTop=0");v.screenshot(path='k4.png');v.click('[data-k="+"]');v.wait_for_timeout(200);v.evaluate("document.querySelector('.mes').scrollIntoView()");v.screenshot(path='k5.png')
+    v.click('[data-tab=z]');v.wait_for_timeout(200);ok('šířka menu se vejde',v.evaluate("[...document.querySelectorAll('nav button:not([hidden])')].every(b=>b.scrollWidth<=b.clientWidth+1)"))
+    v.click('[data-tab=s]');v.click('[data-act=novyclen]');v.fill('#m-mail','starosta@x.cz');v.check('#r-starosta');v.click('#fclen .go');v.wait_for_selector('text=starosta@x.cz');w=ctx()[1];login(w,'starosta@x.cz');w.wait_for_selector('[data-tab=o]:visible');ok('starosta kalendář nemá',not w.is_visible('[data-tab=k]') and 'Strojníci' not in w.inner_text('body'));w.close();ok('občan kalendář nemá',not o.is_visible('[data-tab=k]'))
     def pruvodce(g,jm):
         g.click('#napoveda');n=0;t=[]
         while True:
@@ -83,7 +98,8 @@ with sync_playwright() as p:
             if g.inner_text('#nda')=='Hotovo': g.click('#nda');break
             g.click('#nda')
         ok(f'návod {jm}: {n} kroků',not g.is_visible('#navod'));return t
-    x=ctx()[1];a=pruvodce(x,'obcan');ok('občan nevidí návod pro hasiče','Zásah' not in a and 'Obce' not in a)
+    x=ctx()[1];x.wait_for_timeout(600);ok('při otevření nic neruší',not x.is_visible('#toast'));x.click('[data-act=pridat]');x.wait_for_timeout(200);tb=x.locator('#toast').bounding_box();qb=x.locator('#napoveda').bounding_box();ok('oznámení nezakrývá otazník',x.is_visible('#toast') and tb['y']>=qb['y']+qb['height']);x.screenshot(path='t.png');x.click('[data-act=zavri]')
+    a=pruvodce(x,'obcan');ok('občan nevidí návod pro hasiče','Zásah' not in a and 'Obce' not in a)
     a=pruvodce(h,'hasic');ok('hasič nevidí správu','Zásah' in a and 'Lidé a oprávnění' not in a)
     v.set_viewport_size({'width':390,'height':780});v.click('[data-tab=o]');v.click('[data-open=o]');a=pruvodce(v,'velitel');ok('velitel vidí všechno',all(z in a for z in['Výpomoc sousedů','Obce','Ověření a kontroly','Nová karta a plány']));ok('návod vrátí původní obrazovku','TAJNE-123' in v.inner_text('#panel'))
     print('SELHALO' if ok.bad else 'VSE OK')
