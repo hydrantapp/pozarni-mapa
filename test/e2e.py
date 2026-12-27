@@ -71,4 +71,19 @@ with sync_playwright() as p:
     v.click('[data-tab=o]');v.click('[data-open=o]');v.click('[data-act=incobj]');v.wait_for_selector('text=po cestě');ok('voda přes hranice obce','Za hranicí (Sousedov)' in v.inner_text('#panel'));v.screenshot(path='8.png')
     v.click('.list [data-open] >> text=Za hranicí') if v.locator('.list >> text=Za hranicí').count() else v.evaluate("document.querySelector('.pin[title^=\"Za hranicí\"]').click()")
     v.wait_for_selector('text=Spravuje');ok('cizí hydrant jen ke čtení',v.locator('#fk').count()==0)
+    def pruvodce(g,jm):
+        g.click('#napoveda');n=0;t=[]
+        while True:
+            g.wait_for_timeout(520);n+=1;t.append(g.inner_text('#nn'));k=g.locator('#nk').bounding_box();d=g.locator('#nd').bounding_box();vh=g.viewport_size['height']
+            if k['y']<0 or k['y']+k['height']>vh+1: ok(jm+' karta mimo obrazovku: '+t[-1],False)
+            if n>1 and d['width']<20: ok(jm+' chybí zvýraznění: '+t[-1],False)
+            pr=min(k['y']+k['height'],d['y']+d['height'])-max(k['y'],d['y'])
+            if n>1 and pr>8 and d['height']<200: ok(jm+' karta překrývá cíl: '+t[-1],False)
+            g.screenshot(path=f'n-{jm}-{n}.png')
+            if g.inner_text('#nda')=='Hotovo': g.click('#nda');break
+            g.click('#nda')
+        ok(f'návod {jm}: {n} kroků',not g.is_visible('#navod'));return t
+    x=ctx()[1];a=pruvodce(x,'obcan');ok('občan nevidí návod pro hasiče','Zásah' not in a and 'Obce' not in a)
+    a=pruvodce(h,'hasic');ok('hasič nevidí správu','Zásah' in a and 'Lidé a oprávnění' not in a)
+    v.set_viewport_size({'width':390,'height':780});v.click('[data-tab=o]');v.click('[data-open=o]');a=pruvodce(v,'velitel');ok('velitel vidí všechno',all(z in a for z in['Výpomoc sousedů','Obce','Ověření a kontroly','Nová karta a plány']));ok('návod vrátí původní obrazovku','TAJNE-123' in v.inner_text('#panel'))
     print('SELHALO' if ok.bad else 'VSE OK')

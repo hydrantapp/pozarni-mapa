@@ -1,6 +1,6 @@
 // Uloží aplikaci do telefonu. VERZE se při nasazení doplní sama.
 const VERZE = 'dev', C = 'app-' + VERZE;
-const S = ['./', 'app.js', 'config.js', 'ikony.js', 'uloziste.js', 'trasa.js', 'style.css', 'manifest.webmanifest', 'ikona.svg', 'ikona-180.png', 'ikona-512.png',
+const S = ['./', 'app.js', 'config.js', 'ikony.js', 'uloziste.js', 'trasa.js', 'navod.js', 'style.css', 'manifest.webmanifest', 'ikona.svg', 'ikona-180.png', 'ikona-512.png',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/pmtiles.js', 'vendor/protomaps-leaflet.js', 'vendor/supabase.js',
   ...[400, 600, 700].flatMap(w => ['latin', 'latin-ext'].map(l => `pismo/barlow-${l}-${w}-normal.woff2`))];
 addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(S.map(u => new Request(u, { cache: 'reload' })))).then(() => skipWaiting())));

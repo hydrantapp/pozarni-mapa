@@ -53,6 +53,9 @@ Klíče `secret` a `service_role` nikam nevkládejte ani neposílejte. Obcházej
 ## Další obec
 Správce aplikace: **Správa > Přidat obec**. Klepnutím na obec v seznamu ji upravíte nebo smažete. Smazání je nevratné. Mapu do telefonu a trasy vytvoří další nasazení: každé pondělí samo, nebo hned v **Actions > Nasazení > Run workflow**. Do té doby se ukazuje online mapa a vzdálenost vzdušnou čarou.
 
+## Návod v aplikaci
+Otazník v hlavičce provede uživatele menu podle jeho role. Texty jsou v souboru `web/navod.js`.
+
 ## Výpomoc sousedů
 - **Voda:** při zásahu se nabízejí i zdroje sousedních obcí v aplikaci, asi do 8 km od středu obce. Upravit je může jen jejich obec.
 - **Objekty:** velitel je ve **Správa > Výpomoc sousedů** zpřístupní hasičům jiné obce, nejdéle na 7 dní. Ukončené sdílení zůstává v databázi jako záznam (tabulka `sdileni`).

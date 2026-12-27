@@ -2,6 +2,7 @@ import { URL_DB, KLIC, OBEC } from './config.js';
 import { ic, IC, MK } from './ikony.js';
 import * as U from './uloziste.js';
 import { trasy } from './trasa.js';
+import { kroky } from './navod.js';
 
 const $ = i => document.getElementById(i);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -15,7 +16,7 @@ const CITL = [['plyn', 'Uzávěr plynu'], ['voda', 'Uzávěr vody'], ['elektrina
 const SL = 'id,obec_id,typ,nazev,lat,lng,presnost,parametry,popis,hlaseno,stav,urceny,kontrola,foto,od_obcana,vytvoreno,zmeneno';
 const sb = URL_DB && KLIC ? supabase.createClient(URL_DB, KLIC) : null;
 
-let obec = null, voda = [], objekty = null, role = null, user = null, cas = 0, online = false, cekaji = [], trezor = null, clenove = null, spravce = false, obce = [], zdroj = null, rozepsano = false, cizi = [], sdileni = [], trezorS = [];
+let obec = null, voda = [], objekty = null, role = null, user = null, cas = 0, online = false, cekaji = [], trezor = null, clenove = null, spravce = false, obce = [], zdroj = null, rozepsano = false, N = null, cizi = [], sdileni = [], trezorS = [];
 const S = { tab: 'w', sheet: 'half', inc: null, sel: null, add: null, edit: false, filter: 'all', ucet: false, plan: null, clen: null, hledani: null, obecU: null, sdil: null };
 const slug = () => /^#[a-z0-9-]{2,40}$/.test(location.hash) ? location.hash.slice(1) : OBEC;
 const muze = (...r) => r.includes(role), schvaluje = () => muze('velitel', 'schvalovatel'), citlive = () => muze('velitel', 'schvalovatel', 'hasic');
@@ -182,7 +183,7 @@ async function nactiObjekty(id) {
   if (pl.length) { const u = await q(sb.storage.from('plany').createSignedUrls(pl.map(p => p.cesta), 3600)); pl.forEach((p, i) => p.img = u[i]?.signedUrl || ''); }
   return ob.map(o => ({ ...o, c: ci.find(c => c.objekt_id === o.id) || {}, plany: pl.filter(p => p.objekt_id === o.id) }));
 }
-const pise = () => rozepsano || S.add || S.edit || S.plan || S.ucet || $('panel').contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName);
+const pise = () => N || rozepsano || S.add || S.edit || S.plan || S.ucet || $('panel').contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName);
 async function zaradit(f) {
   await U.doFronty({ cas: Date.now() + Math.random(), obec: obec.id, uid: user.id, ...f });
   cekaji = await U.fronta(); promitni(); render();
@@ -419,6 +420,34 @@ const F = {
 $('panel').onsubmit = async e => { e.preventDefault(); const f = F[e.target.id], b = e.submitter; if (!f || b?.disabled) return; if (b) b.disabled = true;
   try { await f(b); } catch (x) { toast(jeSit(x) ? 'Bez signálu to teď nejde' : /expired|invalid/i.test(x.message) && e.target.id === 'fkod' ? 'Kód nesouhlasí nebo vypršel' : x.message || 'Něco se nepovedlo'); } finally { if (b) b.disabled = false; } };
 
+/* ---------- návod ---------- */
+function navod() {
+  if (rozepsano || S.add || S.edit) return toast('Nejdřív prosím uložte nebo zrušte rozepsaný formulář');
+  N = { i: 0, k: kroky({ role, spravce, prihlasen: !!user, jmeno: ROLE[role] }), puv: { ...S } };
+  try { localStorage.setItem('pm-navod', role || 'obcan'); } catch { /* nic */ } $('navod').hidden = false; krok(0);
+}
+function krok(d) {
+  const k = N.k[N.i = Math.max(0, N.i + d)]; if (!k) return konec();
+  if (k.tab || k.ucet) { S.ucet = !!k.ucet; if (k.tab) S.tab = k.tab; S.sel = S.clen = S.hledani = S.obecU = S.sdil = null; if (k.tab === 'z') S.inc = null; S.sheet = 'half'; render(); if (k.tab === 's' && online && !clenove) nactiCleny(); }
+  $('np').textContent = `${N.i + 1} z ${N.k.length}`; $('nn').textContent = k.n; $('nt').textContent = k.t;
+  $('nzp').hidden = !N.i; $('nda').textContent = N.i === N.k.length - 1 ? 'Hotovo' : 'Další'; $('nda').focus({ preventScroll: true });
+  misto(); setTimeout(() => N && N.k[N.i] === k && misto(true), 260);
+}
+function misto(posun) {
+  const k = N.k[N.i], e = k.cil && document.querySelector(k.cil), D = $('nd').style, K = $('nk').style;
+  if (posun && e && $('panel').contains(e)) e.scrollIntoView({ block: 'center' });
+  const r = e?.getBoundingClientRect(), vid = r && r.width && r.height;
+  if (!vid) { Object.assign(D, { left: '50%', top: '50%', width: 0, height: 0 }); Object.assign(K, { top: '50%', bottom: 'auto', transform: 'translate(-50%,-50%)' }); return; }
+  Object.assign(D, { left: r.left - 5 + 'px', top: r.top - 5 + 'px', width: r.width + 10 + 'px', height: r.height + 10 + 'px' });
+  const h = $('nk').offsetHeight, dole = innerHeight - r.bottom, t = dole > h + 24 ? r.bottom + 16 : r.top > h + 24 ? r.top - h - 16 : r.top > dole ? 12 : innerHeight - h - 12;
+  Object.assign(K, { top: t + 'px', bottom: 'auto', transform: 'translateX(-50%)' });
+}
+function konec() { const p = N.puv; N = null; $('navod').hidden = true; Object.assign(S, p); render(); if (S.sel) ukaz(); $('napoveda').focus({ preventScroll: true }); }
+$('napoveda').onclick = navod; $('nda').onclick = () => krok(1); $('nzp').onclick = () => krok(-1); $('nza').onclick = konec;
+addEventListener('resize', () => N && misto());
+$('navod').onkeydown = e => { if (e.key === 'Escape') return konec(); if (e.key !== 'Tab') return; const b = [...$('navod').querySelectorAll('button:not([hidden])')], i = b.indexOf(document.activeElement); e.preventDefault(); b[(i + (e.shiftKey ? b.length - 1 : 1)) % b.length].focus(); };
+const nabidni = () => { let v; try { v = localStorage.getItem('pm-navod'); } catch { return; } if (!N && v !== (role || 'obcan')) toast(v ? 'Máte jinou roli, co umí ukáže otazník nahoře' : 'Jste tu poprvé? Klepněte nahoře na otazník'); };
+
 /* ---------- start ---------- */
 let rt; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => map.invalidateSize({ animate: false }), 120); }).observe($('map'));
 // iPhone: stránka se nesmí přiblížit místo mapy a po zavření klávesnice se musí vrátit nahoru
@@ -433,4 +462,4 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 await zCache(); if (obec) map.setView([obec.lat, obec.lng], obec.zoom);
 if (sb) { try { user = JSON.parse(localStorage.getItem('pm-user') || 'null'); } catch { /* nic */ }
   sb.auth.onAuthStateChange((_, s) => { if (s) { user = s.user; localStorage.setItem('pm-user', JSON.stringify({ id: user.id, email: user.email })); } else if (_ === 'SIGNED_OUT') { user = null; localStorage.removeItem('pm-user'); } hlava(); }); }
-far(); render(); await nactiMapu(); await obnov();
+far(); render(); await nactiMapu(); await obnov(); if (online && $('toast').hidden) nabidni();

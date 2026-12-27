@@ -109,3 +109,9 @@ input[readonly]{opacity:.7}
 .dot.ob{background:light-dark(#1b1715,#443c38)}
 .key .u{border:0}
 .list button>span:nth-child(2){overflow-wrap:anywhere}
+#napoveda{width:44px;min-height:44px;padding:0;border-radius:50%;font-size:22px;font-weight:700}
+@media(max-width:430px){header>svg{display:none}header{gap:8px}#ucet{padding-inline:14px}}
+#navod{position:fixed;inset:0;z-index:1300}
+#nd{position:fixed;border-radius:16px;box-shadow:0 0 0 9999px #000000a8;outline:4px solid var(--yel);transition:left .2s,top .2s,width .2s,height .2s}
+#nk{position:fixed;left:50%;width:min(420px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow-y:auto;background:var(--bg);border-radius:20px;padding:18px;display:grid;gap:10px;box-shadow:0 8px 30px #0008}
+#nk h2{font-size:22px}#np{font-size:14px;color:var(--soft)}
