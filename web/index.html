@@ -10,6 +10,10 @@
 <section class="sheet" id="sheet" data-s="half"><button id="grab" aria-label="Změnit výšku panelu"></button><nav aria-label="Části aplikace"><button data-tab="z"></button><button data-tab="w"></button><button data-tab="o"></button><button data-tab="k" hidden></button><button data-tab="s" hidden></button></nav>
 <div id="body"><div id="panel"></div><footer><div class="key"><span><i></i>schváleno</span><span><i class="b"></i>závada</span><span><i class="u"></i>neověřeno</span><span id="kob"><i class="ob"></i>objekt</span></div><p>Zkušební provoz. Aplikace je pomůcka a nenahrazuje oficiální podklady ani pokyny operačního střediska. Vzdálenosti a trasy jsou orientační. Při nouzi volejte 150 nebo 112.</p></footer></div></section></main>
 <div id="plan" role="dialog" aria-modal="true" aria-label="Plán budovy" hidden><div><h2 id="pname"></h2><button id="pclose">Zavřít</button></div><div id="ptabs"></div><div id="pmap"></div><div id="ptools"></div></div>
+<div id="kamera" role="dialog" aria-modal="true" aria-label="Vyfotit hydrant" hidden><video id="kvideo" playsinline muted></video><img id="kobraz" alt="Pořízená fotka"><div id="kram"></div><p id="kzprava" role="status"></p>
+<div id="khore"><button id="kzavri">Zavřít</button><button id="ksvetlo" aria-pressed="false" hidden>Světlo</button></div>
+<div id="kdole"><label class="tl" for="kfile"><input id="kfile" type="file" accept="image/*">Z galerie</label><button id="kspoust" aria-label="Vyfotit" disabled></button><span></span></div>
+<div id="kvolba"><button id="kznovu">Vyfotit znovu</button><button id="kpouzij" class="go">Použít fotku</button></div></div>
 <div id="navod" role="dialog" aria-modal="true" aria-labelledby="nn" hidden><div id="nd"></div><div id="nk"><p id="np"></p><h2 id="nn"></h2><p id="nt"></p><div class="row"><button id="nzp">Zpět</button><button id="nda" class="go">Další</button><button id="nza">Zavřít</button></div></div></div>
 <div id="toast" role="status" hidden><span></span></div>
 <script src="vendor/leaflet.js"></script><script src="vendor/pmtiles.js"></script><script src="vendor/protomaps-leaflet.js"></script><script src="vendor/supabase.js"></script>

@@ -4,6 +4,7 @@ import * as U from './uloziste.js';
 import { trasy } from './trasa.js';
 import { kroky } from './navod.js';
 import * as K from './kalendar.js';
+import { vyfot } from './kamera.js';
 
 const $ = i => document.getElementById(i);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -36,7 +37,7 @@ const map = L.map('map', { zoomControl: false, minZoom: 8, maxZoom: 19 }).setVie
 L.control.zoom({ position: 'topright', zoomInTitle: 'Přiblížit', zoomOutTitle: 'Oddálit' }).addTo(map);
 L.control.scale({ imperial: false }).addTo(map); map.attributionControl.setPrefix(false);
 const OSM = '© <a href="https://www.openstreetmap.org/copyright">přispěvatelé OpenStreetMap</a>';
-IC.lide = 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7ZM2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.500 2.500 3.500 5.500'; IC.kal = 'M4 6h16v14H4ZM4 10h16M8 3v4M16 3v4M8 14h3M13 14h3M8 17h3'; IC.navi = 'M12 3 4 20l8-4 8 4Z';
+IC.lide = 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7ZM2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.500 2.500 3.500 5.500'; IC.kal = 'M4 6h16v14H4ZM4 10h16M8 3v4M16 3v4M8 14h3M13 14h3M8 17h3'; IC.foto = 'M4 8h4l1.500-3h5L16 8h4v12H4ZM12 17a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7Z'; IC.navi = 'M12 3 4 20l8-4 8 4Z';
 let podklad = null, stazena = null;
 async function nactiMapu() {
   const s = slug(), blob = await U.cti('mapa:' + s).catch(() => 0), adr = `mapa/${s}.pmtiles`;
@@ -241,7 +242,7 @@ const V = {
       + (f.length > 1 ? `<div><h3>Další funkční zdroje</h3><ul class="list">${f.slice(1, 4).map(x => radek(x.w, `<b>${x.d} m</b>${x.cara ? 'po cestě' : 'vzduchem'}`)).join('')}</ul></div>` : '') + (o ? karta(o) : '') + `<div>${tl}</div><p class="soft">Trasa vychází z uložené mapy a nezná uzavírky ani jednosměrky. Aktuální provoz ukáže navigace, ta potřebuje signál.</p>`;
   },
   w() {
-    if (S.add) return S.add.lat == null ? umisti('Nový hydrant') : `<h2>Nový hydrant</h2><p>Přetažením žluté značky polohu ještě opravíte.</p><p class="warn" id="dup" hidden></p><form id="fw"><label for="w-foto">Fotografie<input id="w-foto" type="file" accept="image/*"></label><div id="prev"></div><p class="soft">Vyfoťte hydrant i okolí, bez lidí a značek aut.</p>${pole('w-nazev', 'Kde to je', '', 'required placeholder="např. vedle zastávky"').replace('"100"', '"60"')}${role ? `<label for="w-typ">Typ<select id="w-typ">${Object.entries(TYPY).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>` : ''}<label for="w-hl">Stav na pohled<select id="w-hl"><option value="nevim">Nevím</option><option value="ok">Vypadá v pořádku</option><option value="zavada">Je poškozený nebo nepřístupný</option></select></label>${pole('w-popis', 'Popis', '', 'DLOUHE')}<div class="row"><button class="go">Odeslat k ověření</button><button type="button" data-act="zrus">Zrušit</button></div></form>`;
+    if (S.add) return S.add.lat == null ? umisti('Nový hydrant') : `<h2>Nový hydrant</h2><p>Přetažením žluté značky polohu ještě opravíte.</p><p class="warn" id="dup" hidden></p><form id="fw"><div><b class="nadpis">Fotografie</b><div class="row"><button type="button" class="go" data-act="foto">${ic('foto')}Vyfotit</button><label class="tl gal" for="w-foto"><input id="w-foto" type="file" accept="image/*">Z galerie</label></div></div><div id="prev"></div><p class="soft">Vyfoťte hydrant i okolí, bez lidí a značek aut.</p>${pole('w-nazev', 'Kde to je', '', 'required placeholder="např. vedle zastávky"').replace('"100"', '"60"')}${role ? `<label for="w-typ">Typ<select id="w-typ">${Object.entries(TYPY).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>` : ''}<label for="w-hl">Stav na pohled<select id="w-hl"><option value="nevim">Nevím</option><option value="ok">Vypadá v pořádku</option><option value="zavada">Je poškozený nebo nepřístupný</option></select></label>${pole('w-popis', 'Popis', '', 'DLOUHE')}<div class="row"><button class="go">Odeslat k ověření</button><button type="button" data-act="zrus">Zrušit</button></div></form>`;
     const w = S.sel?.k === 'w' && najdiW(S.sel.id);
     if (w) {
       const nove = w.stav === 'neovereno';
@@ -386,6 +387,7 @@ const A = {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv' })); a.download = `voda-${slug()}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 };
 $('panel').onclick = async e => { const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.act === 'foto') { const a = S.add, f = await vyfot(); if (f) await dejFoto(f, a); return; }
   if (b.dataset.plan) { S.plan = { o: b.dataset.plan, i: +b.dataset.i }; return plan(); }
   if (b.dataset.open) return vyber(b.dataset.open, b.dataset.id);
   if (b.dataset.odeber) { if (confirm(`Odebrat přístup: ${b.dataset.odeber}?`)) await akce(() => q(sb.rpc('nastav_clena', { p_obec: obec.id, p_email: b.dataset.odeber, p_role: null })), 'Přístup odebrán').then(() => S.clen = null); return nactiCleny(); }
@@ -406,8 +408,9 @@ $('panel').onchange = async e => {
   if (/^t\d$/.test(e.target.id)) { document.querySelector(`[data-casy=${e.target.id}]`).hidden = e.target.value !== 'cast'; return; }
   if (e.target.id === 'u-obec') { location.hash = e.target.value; return; }
   if (e.target.id === 'filter') { S.filter = e.target.value; rozepsano = false; render(); }
-  if (e.target.id === 'w-foto' && e.target.files[0]) { const a = S.add; try { const r = await zmensi(e.target.files[0], 1280, .78); a.foto = r.b; const i = new Image(); i.className = 'photo'; i.alt = 'Náhled'; i.src = URL.createObjectURL(r.b); $('prev')?.replaceChildren(i); } catch (x) { toast(x.message); } }
+  if (e.target.id === 'w-foto' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; await dejFoto(f, S.add); }
 };
+async function dejFoto(f, a) { if (!a) return; try { const r = await zmensi(f, 1280, .78); if (S.add !== a) return; a.foto = r.b; rozepsano = true; const i = new Image(); i.className = 'photo'; i.alt = 'Náhled fotky hydrantu'; i.src = URL.createObjectURL(r.b); i.onload = () => URL.revokeObjectURL(i.src); $('prev')?.replaceChildren(i); } catch (x) { toast(x.message); } }
 const v = i => $(i).value.trim();
 const F = {
   async fmail() { const m = v('l-mail'); try { await q(sb.auth.signInWithOtp({ email: m })); } catch (e) { throw jeSit(e) ? e : chyba(/sending/i.test(e.message) ? 'E-mail se nepodařilo odeslat. Zkontrolujte SMTP v Supabase.' : e.status === 429 ? 'Moc pokusů, zkuste to za minutu.' : e.message); } S.mail = m; render(); },

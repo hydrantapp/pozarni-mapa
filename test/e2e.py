@@ -31,7 +31,7 @@ with sync_playwright() as p:
     c1,o=ctx();ok('občan vidí mapu bez přihlášení','Hlavní u obchodu' in o.inner_text('#panel'));login(o,'obcan@x.cz')
     ok('občan nemá zásah ani objekty',o.locator('nav button:visible').count()==1)
     o.click('[data-act=pridat]');o.click('[data-act=gps]');o.wait_for_selector('text=±8 m');o.wait_for_timeout(300);o.screenshot(path='1.png');o.click('[data-act=tady]')
-    o.set_input_files('#w-foto','../web/ikona-512.png');o.wait_for_selector('#prev img');o.fill('#w-nazev','U mostu');o.fill('#w-popis','Červený hydrant');o.click('#fw .go');o.wait_for_selector('.wait')
+    o.set_input_files('#w-foto','../web/ikona-512.png');o.wait_for_selector('#prev img');o.fill('#w-nazev','U mostu');o.fill('#w-popis','Červený hydrant');o.click('#fw .go:not([type=button])');o.wait_for_selector('.wait')
     cek(o,"!document.getElementById('stav').textContent.includes('Čeká')");ok('hydrant odeslán','Neověřeno' in o.inner_text('#panel'))
     c2,v=ctx(1200,800);login(v,'velitel@x.cz');v.wait_for_selector('.wait [data-open]');v.click('.wait [data-open]');v.wait_for_selector('#foto img');ok('velitel vidí fotku a GPS',v.inner_text('#panel').count('49.4657')==1)
     v.check('#k-ok');v.fill('#k-par','DN 80');v.click('#fk .go');v.wait_for_selector('.chip.ok');v.wait_for_timeout(500);ok('schváleno',v.evaluate("document.getElementById('stav').textContent").startswith('Aktualiz'))
